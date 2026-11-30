@@ -308,18 +308,43 @@ static void rtw_sdio_hct_suspend(struct rtw_dev *rtwdev)
 	sdio_release_host(rtwsdio->sdio_func);
 }
 
+/* RTL9086C: register accesses below 0x100 in MAC space require the HCT
+ * (hardware control) block to be resumed around them, unless a bulk
+ * transfer (e.g. FW download into the 0xE8 FIFO) has explicitly bypassed
+ * it via rtwdev->hct_bypass. Returns true if the caller must call
+ * rtw_sdio_hct_leave() once the access is done.
+ */
+static bool rtw_sdio_hct_enter(struct rtw_dev *rtwdev, u32 addr)
+{
+	if (rtwdev->chip->id != RTW_CHIP_TYPE_9086C)
+		return false;
+	if ((addr & 0xFFFF) >= 0x100)
+		return false;
+	if (rtwdev->hct_bypass)
+		return false;
+
+	rtw_sdio_hct_resume(rtwdev);
+	return true;
+}
+
+static void rtw_sdio_hct_leave(struct rtw_dev *rtwdev, bool hct)
+{
+	if (hct)
+		rtw_sdio_hct_suspend(rtwdev);
+}
+
 static u8 rtw_sdio_read8(struct rtw_dev *rtwdev, u32 addr)
 {
 	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
 	bool direct, bus_claim;
+	bool hct;
 	int ret;
 	u8 val;
 
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
-	u8 hct = 0;
-	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
+	hct = rtw_sdio_hct_enter(rtwdev, addr);
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -331,7 +356,7 @@ static u8 rtw_sdio_read8(struct rtw_dev *rtwdev, u32 addr)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
-	if (hct) rtw_sdio_hct_suspend(rtwdev);
+	rtw_sdio_hct_leave(rtwdev, hct);
 
 	if (ret)
 		rtw_warn(rtwdev, "sdio read8 failed (0x%x): %d", addr, ret);
@@ -343,14 +368,14 @@ static u16 rtw_sdio_read16(struct rtw_dev *rtwdev, u32 addr)
 {
 	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
 	bool direct, bus_claim;
+	bool hct;
 	int ret;
 	u16 val;
 
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
-	u8 hct = 0;
-	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
+	hct = rtw_sdio_hct_enter(rtwdev, addr);
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -362,7 +387,7 @@ static u16 rtw_sdio_read16(struct rtw_dev *rtwdev, u32 addr)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
-	if (hct) rtw_sdio_hct_suspend(rtwdev);
+	rtw_sdio_hct_leave(rtwdev, hct);
 
 	if (ret)
 		rtw_warn(rtwdev, "sdio read16 failed (0x%x): %d", addr, ret);
@@ -374,15 +399,14 @@ static u32 rtw_sdio_read32(struct rtw_dev *rtwdev, u32 addr)
 {
 	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
 	bool direct, bus_claim;
+	bool hct;
 	u32 val;
 	int ret;
 
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
-	if ((addr & 0xFFFF) == 0x07c0) { static int _o; if (!_o) { _o = 1; WARN(1, "dbg7c0 read32"); } }
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
-	u8 hct = 0;
-	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
+	hct = rtw_sdio_hct_enter(rtwdev, addr);
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -394,10 +418,10 @@ static u32 rtw_sdio_read32(struct rtw_dev *rtwdev, u32 addr)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
-	if (hct) rtw_sdio_hct_suspend(rtwdev);
+	rtw_sdio_hct_leave(rtwdev, hct);
 
 	if (ret)
-		{ if ((addr & 0xFFFF) == 0x07c0) WARN(1, "dbg7c0b read32"); rtw_warn(rtwdev, "sdio read32 failed (0x%x): %d", addr, ret); }
+		rtw_warn(rtwdev, "sdio read32 failed (0x%x): %d", addr, ret);
 
 	return val;
 }
@@ -461,13 +485,13 @@ static void rtw_sdio_write8(struct rtw_dev *rtwdev, u32 addr, u8 val)
 {
 	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
 	bool direct, bus_claim;
+	bool hct;
 	int ret;
 
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
-	u8 hct = 0;
-	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
+	hct = rtw_sdio_hct_enter(rtwdev, addr);
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -479,7 +503,7 @@ static void rtw_sdio_write8(struct rtw_dev *rtwdev, u32 addr, u8 val)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
-	if (hct) rtw_sdio_hct_suspend(rtwdev);
+	rtw_sdio_hct_leave(rtwdev, hct);
 
 	if (ret)
 		rtw_warn(rtwdev, "sdio write8 failed (0x%x): %d", addr, ret);
@@ -489,13 +513,13 @@ static void rtw_sdio_write16(struct rtw_dev *rtwdev, u32 addr, u16 val)
 {
 	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
 	bool direct, bus_claim;
+	bool hct;
 	int ret;
 
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
-	u8 hct = 0;
-	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
+	hct = rtw_sdio_hct_enter(rtwdev, addr);
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -507,7 +531,7 @@ static void rtw_sdio_write16(struct rtw_dev *rtwdev, u32 addr, u16 val)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
-	if (hct) rtw_sdio_hct_suspend(rtwdev);
+	rtw_sdio_hct_leave(rtwdev, hct);
 
 	if (ret)
 		rtw_warn(rtwdev, "sdio write16 failed (0x%x): %d", addr, ret);
@@ -517,13 +541,13 @@ static void rtw_sdio_write32(struct rtw_dev *rtwdev, u32 addr, u32 val)
 {
 	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
 	bool direct, bus_claim;
+	bool hct;
 	int ret;
 
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
-	u8 hct = 0;
-	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
+	hct = rtw_sdio_hct_enter(rtwdev, addr);
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -535,7 +559,7 @@ static void rtw_sdio_write32(struct rtw_dev *rtwdev, u32 addr, u32 val)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
-	if (hct) rtw_sdio_hct_suspend(rtwdev);
+	rtw_sdio_hct_leave(rtwdev, hct);
 
 	if (ret)
 		rtw_warn(rtwdev, "sdio write32 failed (0x%x): %d", addr, ret);
