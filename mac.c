@@ -823,16 +823,6 @@ static int __rtw_download_firmware(struct rtw_dev *rtwdev,
 	u32 ltecoex_bckp;
 	int ret;
 
-	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
-		ret = rtwdev->chip->ops->fw_download(rtwdev, data, size);
-		if (ret)
-			return ret;
-		rtwdev->h2c.last_box_num = 0;
-		rtwdev->h2c.seq = 0;
-		set_bit(RTW_FLAG_FW_RUNNING, rtwdev->flags);
-		return 0;
-	}
-
 	if (!check_firmware_size(data, size))
 		return -EINVAL;
 
