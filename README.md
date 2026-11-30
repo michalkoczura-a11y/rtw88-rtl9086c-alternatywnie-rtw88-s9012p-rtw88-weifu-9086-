@@ -64,9 +64,54 @@ sudo make install_fw   # only if rtw9086c_fw.bin is present in ./firmware/
 sudo depmod -a
 ```
 
-### Known limitations
+### Tested configuration & limitations
+
+This driver was developed and verified on **one specific device**. It works
+there; on other hardware it may need adjustments. Please read this before
+expecting it to "just work".
+
+#### Verified working configuration
+
+| Item | Value |
+|---|---|
+| Device | Tanix W2 (Amlogic **S905W2**) TV box |
+| WiFi chip | RTL9086C / Weifu / SmartChip **S9012P** (SDIO `02e7:9086`) |
+| OS | Armbian / Debian 13 (Trixie), aarch64 |
+| Kernel | **6.18.59-meson64** (built against matching headers) |
+| Band / streams | 2.4 GHz only, 1T1R (802.11n) |
+| Board power | PWM `pwmchip0/pwm0`, period 30541, duty 15270 |
+| Reset line | GPIO54 (active-low, driven by the driver/SDIO stack) |
+| Result | scan → associate → data → ping all working |
+
+#### What is required (and not in this repo)
+
+- **Firmware** `rtw9086c_fw.bin` — proprietary, **not** distributed here.
+  You must obtain it yourself (see [`firmware/README.md`](firmware/README.md)).
+  Without it the chip will not boot and WiFi will not work.
+- **Board power (PWM)** — must be enabled before the driver loads. On the
+  Tanix W2 this is automated by [`install-tanix.sh`](install-tanix.sh).
+
+#### Will it work on *your* identical device?
+
+If you have the **same board revision**, the **same kernel**, and you can
+**obtain the firmware**, following [`INSTALL.md`](INSTALL.md) should work
+(high chance, but not a guarantee). Things that can break it:
+
+- **Different board revision** — PWM/GPIO/DTB values may differ; the chip may
+  be wired differently. You may need to adjust the PWM channel/period/duty and
+  the reset GPIO.
+- **Different kernel version** — the modules must be rebuilt against your
+  running kernel (`make ARCH=arm64 KERNELDIR=/lib/modules/$(uname -r)/build`).
+  Pre-built `.ko` files will not load on a different kernel.
+- **Different Armbian/DTB** — PWM and SDIO may be configured differently.
+- **No firmware** — WiFi will not work at all.
+
+#### Known limitations
+
 - 2.4 GHz only, 1T1R (11n). No 5 GHz, no 11ac.
-- Tested on Tanix W2 (S905W2) with kernel 6.18.59-meson64 (aarch64).
+- One load per cold boot; avoid repeated `rmmod`/`insmod` in the same session.
+- Tested only on the configuration above. Other S9012P-based devices are
+  untested and may require board-specific tuning.
 - The firmware is proprietary and must be supplied by the user.
 
 ---
