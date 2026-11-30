@@ -2231,6 +2231,7 @@ struct rtw_dev {
 	struct rtw_fifo_conf fifo;
 	struct rtw_fw_state fw;
 	struct rtw_efuse efuse;
+	struct mac_address hw_addresses[1];
 	struct rtw_sec_desc sec;
 	struct rtw_traffic_stats stats;
 	struct rtw_regd regd;

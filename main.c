@@ -2448,6 +2448,9 @@ int rtw_register_hw(struct rtw_dev *rtwdev, struct ieee80211_hw *hw)
 #endif
 	rtw_set_supported_band(hw, rtwdev->chip);
 	SET_IEEE80211_PERM_ADDR(hw, rtwdev->efuse.addr);
+	ether_addr_copy(rtwdev->hw_addresses[0].addr, rtwdev->efuse.addr);
+	hw->wiphy->addresses = rtwdev->hw_addresses;
+	hw->wiphy->n_addresses = 1;
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
 	hw->wiphy->sar_capa = &rtw_sar_capa;

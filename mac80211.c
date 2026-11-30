@@ -162,6 +162,18 @@ static int rtw_ops_add_interface(struct ieee80211_hw *hw,
 	u32 config = 0;
 	u8 port;
 	u8 bcn_ctrl = 0;
+	struct wireless_dev *wdev;
+	struct net_device *ndev;
+
+	/* 9086C: force permanent MAC from efuse (mac80211 6.18 randomizes
+	 * the default interface MAC; udev MACAddressPolicy=none keeps ours). */
+	wdev = ieee80211_vif_to_wdev(vif);
+	if (wdev && wdev->netdev) {
+		ndev = wdev->netdev;
+		eth_hw_addr_set(ndev, rtwdev->efuse.addr);
+		ndev->addr_assign_type = NET_ADDR_PERM;
+		ether_addr_copy(vif->addr, rtwdev->efuse.addr);
+	}
 
 	if (rtw_fw_feature_check(&rtwdev->fw, FW_FEATURE_BCN_FILTER))
 		vif->driver_flags |= IEEE80211_VIF_BEACON_FILTER |
