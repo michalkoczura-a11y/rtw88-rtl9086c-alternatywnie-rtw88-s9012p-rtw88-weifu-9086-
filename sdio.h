@@ -181,6 +181,9 @@ struct rtw_sdio {
 	atomic_t tx_oqt_free;
 	/* one writer at a time between the credit check and the accounting */
 	struct mutex tx_credit_lock;
+	bool rx_poll_init;
+	bool rx_poll_stop;
+	struct delayed_work rx_poll_work;
 };
 
 extern const struct dev_pm_ops rtw_sdio_pm_ops;

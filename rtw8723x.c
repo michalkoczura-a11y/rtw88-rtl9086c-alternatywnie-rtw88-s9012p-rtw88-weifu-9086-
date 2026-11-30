@@ -693,7 +693,8 @@ void __rtw8723x_fill_txdesc_checksum(struct rtw_dev *rtwdev,
 	while (words--)
 		chksum ^= *data++;
 
-	chksum = ~chksum;
+	if (rtwdev->chip->id != RTW_CHIP_TYPE_9086C)
+		chksum = ~chksum;
 
 	le32p_replace_bits(&tx_desc->w7, __le16_to_cpu(chksum),
 			   RTW_TX_DESC_W7_TXDESC_CHECKSUM);

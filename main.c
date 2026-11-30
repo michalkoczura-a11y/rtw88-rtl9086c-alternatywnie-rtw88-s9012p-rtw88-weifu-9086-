@@ -374,6 +374,12 @@ int rtw_sta_add(struct rtw_dev *rtwdev, struct ieee80211_sta *sta,
 
 	rtw_update_sta_info(rtwdev, si, true);
 	rtw_fw_media_status_report(rtwdev, si->mac_id, true);
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && rtwdev->chip->ops->sta_info)
+		rtwdev->chip->ops->sta_info(rtwdev, si);
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && rtwdev->chip->ops->macid_cfg)
+		rtwdev->chip->ops->macid_cfg(rtwdev, si);
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && rtwdev->chip->ops->mlme_join)
+		rtwdev->chip->ops->mlme_join(rtwdev, si);
 
 	rtwdev->sta_cnt++;
 	rtwdev->beacon_loss = false;
@@ -1473,6 +1479,7 @@ int rtw_power_on(struct rtw_dev *rtwdev)
 	bool wifi_only;
 	int ret;
 
+if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && test_bit(RTW_FLAG_POWERON, rtwdev->flags)) goto skip_bringup;
 	ret = rtw_hci_setup(rtwdev);
 	if (ret) {
 		rtw_err(rtwdev, "failed to setup hci\n");
@@ -1499,6 +1506,7 @@ int rtw_power_on(struct rtw_dev *rtwdev)
 	}
 
 	/* config mac after firmware downloaded */
+skip_bringup:
 	ret = rtw_mac_init(rtwdev);
 	if (ret) {
 		rtw_err(rtwdev, "failed to configure mac\n");
@@ -1523,9 +1531,9 @@ int rtw_power_on(struct rtw_dev *rtwdev)
 	rtw_fw_send_general_info(rtwdev);
 	rtw_fw_send_phydm_info(rtwdev);
 
-	wifi_only = !rtwdev->efuse.btcoex;
+	if (rtwdev->chip->id != RTW_CHIP_TYPE_9086C) { /* coexskip9086 */ wifi_only = !rtwdev->efuse.btcoex;
 	rtw_coex_power_on_setting(rtwdev);
-	rtw_coex_init_hw_config(rtwdev, wifi_only);
+	rtw_coex_init_hw_config(rtwdev, wifi_only); }
 
 	return 0;
 
@@ -1611,6 +1619,7 @@ int rtw_core_start(struct rtw_dev *rtwdev)
 {
 	int ret;
 
+	{ u32 v = rtw_read32(rtwdev, REG_SYS_CFG1); rtw_info(rtwdev, "OPEN-pre SYS_CFG1=%08x", v); }
 	ret = rtwdev->chip->ops->power_on(rtwdev);
 	if (ret)
 		return ret;
@@ -1902,6 +1911,14 @@ static void __update_firmware_info_legacy(struct rtw_dev *rtwdev,
 static void update_firmware_info(struct rtw_dev *rtwdev,
 				 struct rtw_fw_state *fw)
 {
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
+		fw->version = 1;
+		fw->sub_version = 7;
+		fw->sub_index = 0;
+		fw->h2c_version = 0;
+		return;
+	}
+
 	if (rtw_chip_wcpu_8051(rtwdev))
 		__update_firmware_info_legacy(rtwdev, fw);
 	else

@@ -346,6 +346,7 @@ enum rtw_chip_type {
 	RTW_CHIP_TYPE_8821A,
 	RTW_CHIP_TYPE_8812A,
 	RTW_CHIP_TYPE_8814A,
+	RTW_CHIP_TYPE_9086C,
 };
 
 enum rtw_tx_queue_type {
@@ -1011,6 +1012,12 @@ struct rtw_regd {
 
 struct rtw_chip_ops {
 	int (*power_on)(struct rtw_dev *rtwdev);
+	int (*fw_download)(struct rtw_dev *rtwdev, const u8 *data, u32 size);
+	void (*scan_notify)(struct rtw_dev *rtwdev, bool start);
+	void (*media_status)(struct rtw_dev *rtwdev, u8 mac_id, bool connect);
+	void (*macid_cfg)(struct rtw_dev *rtwdev, struct rtw_sta_info *si);
+	void (*sta_info)(struct rtw_dev *rtwdev, struct rtw_sta_info *si);
+	void (*mlme_join)(struct rtw_dev *rtwdev, struct rtw_sta_info *si);
 	void (*power_off)(struct rtw_dev *rtwdev);
 	int (*mac_init)(struct rtw_dev *rtwdev);
 	int (*mac_postinit)(struct rtw_dev *rtwdev);
@@ -2212,6 +2219,7 @@ struct rtw_hw_scan_info {
 };
 
 struct rtw_dev {
+	bool hct_bypass;
 	struct ieee80211_hw *hw;
 	struct device *dev;
 

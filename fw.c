@@ -790,6 +790,11 @@ void rtw_fw_media_status_report(struct rtw_dev *rtwdev, u8 mac_id, bool connect)
 {
 	u8 h2c_pkt[H2C_PKT_SIZE] = {0};
 
+	if (rtwdev->chip->ops->media_status) {
+		rtwdev->chip->ops->media_status(rtwdev, mac_id, connect);
+		return;
+	}
+
 	SET_H2C_CMD_ID_CLASS(h2c_pkt, H2C_CMD_MEDIA_STATUS_RPT);
 	MEDIA_STATUS_RPT_SET_OP_MODE(h2c_pkt, connect);
 	MEDIA_STATUS_RPT_SET_MACID(h2c_pkt, mac_id);
@@ -2035,6 +2040,11 @@ void rtw_fw_adaptivity(struct rtw_dev *rtwdev)
 void rtw_fw_scan_notify(struct rtw_dev *rtwdev, bool start)
 {
 	u8 h2c_pkt[H2C_PKT_SIZE] = {0};
+
+	if (rtwdev->chip->ops->scan_notify) {
+		rtwdev->chip->ops->scan_notify(rtwdev, start);
+		return;
+	}
 
 	SET_H2C_CMD_ID_CLASS(h2c_pkt, H2C_CMD_SCAN);
 	SET_SCAN_START(h2c_pkt, start);

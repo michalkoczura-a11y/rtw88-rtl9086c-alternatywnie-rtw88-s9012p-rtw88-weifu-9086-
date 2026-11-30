@@ -1,3 +1,4 @@
+/* _RTW9086_CLEAN */
 // SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
 /* Copyright(c) 2018-2019  Realtek Corporation
  */
@@ -59,6 +60,15 @@ void rtw_set_channel_mac(struct rtw_dev *rtwdev, u8 channel, u8 bw,
 }
 EXPORT_SYMBOL(rtw_set_channel_mac);
 
+#include "rtw_9086_full.h"
+static void rtw9086_replay_full(struct rtw_dev *rtwdev)
+{
+        unsigned int i;
+        for (i = 0; i < RTW_9086_FULL_LEN; i++)
+                rtw_write32(rtwdev, (u32)rtw_9086_full[i].r, rtw_9086_full[i].v);
+}
+
+void rtw9086_poweron_seq(struct rtw_dev *rtwdev);
 static int rtw_mac_pre_system_cfg(struct rtw_dev *rtwdev)
 {
 	unsigned int retry;
@@ -66,6 +76,23 @@ static int rtw_mac_pre_system_cfg(struct rtw_dev *rtwdev)
 	u8 value8;
 
 	rtw_write8(rtwdev, REG_RSV_CTRL, 0);
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
+		/*rtw9086_replay_full(rtwdev);*/
+        rtw_write32(rtwdev, 0x0024, 0x35001FFE);
+		if (!test_bit(RTW_FLAG_POWERON, rtwdev->flags)) rtw9086_poweron_seq(rtwdev);
+		rtw_write8(rtwdev, REG_RSV_CTRL, 0x00);
+		rtw_write8(rtwdev, 0x0667, 0xa0);
+		rtw_write8(rtwdev, 0x042a, 0x01);
+		rtw_write8(rtwdev, 0x042b, 0x30);
+		rtw_write8_clr(rtwdev, REG_SDIO_HSUS_CTRL, BIT_HCI_SUS_REQ);
+		for (retry = 0; retry < RTW_PWR_POLLING_CNT; retry++) {
+			if (rtw_read8(rtwdev, REG_SDIO_HSUS_CTRL) & BIT_HCI_RESUME_RDY)
+				break;
+			usleep_range(10, 50);
+		}
+		return 0;
+	}
+
 
 	if (rtw_chip_wcpu_8051(rtwdev)) {
 		if (rtw_read32(rtwdev, REG_SYS_CFG1) & BIT_LDO)
@@ -134,6 +161,20 @@ static int rtw_mac_pre_system_cfg(struct rtw_dev *rtwdev)
 	rtw_write32(rtwdev, REG_WLRF1, value32);
 
 	return 0;
+	{ /* pwr-dance9086: vendor power_on + side_road_cfg (rich200) */
+	u8 _v; int _t;
+	_v = rtw_read8(rtwdev, 0xac); _v &= 0xEF; rtw_write8(rtwdev, 0xac, _v);
+	_v &= 0xFE; rtw_write8(rtwdev, 0xac, _v);
+	_v |= 0x01; rtw_write8(rtwdev, 0xac, _v);
+	msleep(10);
+	for (_t = 0; _t < 1000; _t++) { if (rtw_read8(rtwdev, 0xac) & 0x10) break; }
+	rtw_write8_set(rtwdev, 0xac, 0x02);
+	rtw_write8(rtwdev, 0xf8, (rtw_read8(rtwdev, 0xf8) | 0x50) & 0x7F);
+	rtw_write8(rtwdev, 0x98, 0xff);
+	rtw_write32(rtwdev, 0x200, 0x00100000);
+	rtw_write32(rtwdev, 0x200, 0x80100000);
+	}
+
 }
 
 static bool do_pwr_poll_cmd(struct rtw_dev *rtwdev, u32 addr, u32 mask, u32 target)
@@ -278,6 +319,14 @@ static int rtw_mac_power_switch(struct rtw_dev *rtwdev, bool pwr_on)
 	bool cur_pwr;
 	int ret;
 
+	/* WEIFU 9086: trzymaj czip zywym (nie przezywa rejestrowy power-off->on) */
+	if (chip->id == RTW_CHIP_TYPE_9086C) {
+		if (!pwr_on)
+			return -EALREADY;
+		if (test_bit(RTW_FLAG_POWERON, rtwdev->flags))
+			return -EALREADY;
+	}
+
 	if (rtw_chip_wcpu_3081(rtwdev)) {
 		rpwm = rtw_read8(rtwdev, rtwdev->hci.rpwm_addr);
 
@@ -288,7 +337,7 @@ static int rtw_mac_power_switch(struct rtw_dev *rtwdev, bool pwr_on)
 		}
 	}
 
-	if (rtw_read8(rtwdev, REG_CR) == 0xea)
+	if (rtw_read8(rtwdev, REG_CR) == 0xea || (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && !test_bit(RTW_FLAG_POWERON, rtwdev->flags)))
 		cur_pwr = false;
 	else if (rtw_hci_type(rtwdev) == RTW_HCI_TYPE_USB &&
 		 chip->id != RTW_CHIP_TYPE_8814A &&
@@ -384,7 +433,7 @@ int rtw_mac_power_on(struct rtw_dev *rtwdev)
 		goto err;
 
 	ret = rtw_mac_power_switch(rtwdev, true);
-	if (ret == -EALREADY) {
+	if (ret == -EALREADY && rtwdev->chip->id == RTW_CHIP_TYPE_9086C) { ret = 0; } else if (ret == -EALREADY) {
 		rtw_mac_power_switch(rtwdev, false);
 
 		ret = rtw_mac_pre_system_cfg(rtwdev);
@@ -782,6 +831,16 @@ static int __rtw_download_firmware(struct rtw_dev *rtwdev,
 	u32 ltecoex_bckp;
 	int ret;
 
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
+		ret = rtwdev->chip->ops->fw_download(rtwdev, data, size);
+		if (ret)
+			return ret;
+		rtwdev->h2c.last_box_num = 0;
+		rtwdev->h2c.seq = 0;
+		set_bit(RTW_FLAG_FW_RUNNING, rtwdev->flags);
+		return 0;
+	}
+
 	if (!check_firmware_size(data, size))
 		return -EINVAL;
 
@@ -989,6 +1048,18 @@ out:
 static
 int _rtw_download_firmware(struct rtw_dev *rtwdev, struct rtw_fw_state *fw)
 {
+
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
+		int ret;
+
+		ret = rtwdev->chip->ops->fw_download(rtwdev, fw->firmware->data, fw->firmware->size);
+		if (ret)
+			return ret;
+		rtwdev->h2c.last_box_num = 0;
+		rtwdev->h2c.seq = 0;
+		set_bit(RTW_FLAG_FW_RUNNING, rtwdev->flags);
+		return 0;
+	}
 	if (rtw_chip_wcpu_8051(rtwdev))
 		return __rtw_download_firmware_legacy(rtwdev, fw);
 
@@ -1426,4 +1497,261 @@ int rtw_mac_postinit(struct rtw_dev *rtwdev)
 		return 0;
 
 	return chip->ops->mac_postinit(rtwdev);
+}
+void rtw9086_poweron_seq(struct rtw_dev *rtwdev)
+{
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x00ac, 0x2);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0098, 0xff);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0099, 0xff);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x009a, 0x1);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0011, 0x4c);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0004, 0x2);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0047, 0x4);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x00a0, 0xf);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0048, 0x4);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0004, 0x2);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0047, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x00a0, 0xf);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0048, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0024, 0xfe);
+  rtw_write8(rtwdev, 0x0025, 0x1f);
+  rtw_write8(rtwdev, 0x0026, 0x0);
+  rtw_write8(rtwdev, 0x0027, 0x35);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x001c, 0x0);
+  rtw_write8(rtwdev, 0x001d, 0x98);
+  rtw_write8(rtwdev, 0x001e, 0x8c);
+  rtw_write8(rtwdev, 0x001f, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x002c, 0x1e);
+  rtw_write8(rtwdev, 0x002d, 0x1c);
+  rtw_write8(rtwdev, 0x002e, 0x0);
+  rtw_write8(rtwdev, 0x002f, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x002c, 0x1e);
+  rtw_write8(rtwdev, 0x002d, 0x1c);
+  rtw_write8(rtwdev, 0x002e, 0x0);
+  rtw_write8(rtwdev, 0x002f, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x001c, 0x0);
+  rtw_write8(rtwdev, 0x001d, 0xb9);
+  rtw_write8(rtwdev, 0x001e, 0x8c);
+  rtw_write8(rtwdev, 0x001f, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0024, 0xb);
+  rtw_write8(rtwdev, 0x0025, 0x18);
+  rtw_write8(rtwdev, 0x0026, 0x0);
+  rtw_write8(rtwdev, 0x0027, 0x35);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0024, 0xfe);
+  rtw_write8(rtwdev, 0x0025, 0x1f);
+  rtw_write8(rtwdev, 0x0026, 0x0);
+  rtw_write8(rtwdev, 0x0027, 0x35);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x001c, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0005, 0x0);
+  rtw_write8(rtwdev, 0x0005, 0x0);
+  rtw_write8(rtwdev, 0x0005, 0x0);
+  rtw_write8(rtwdev, 0x0005, 0x0);
+  rtw_write8(rtwdev, 0x0005, 0x1);
+  rtw_write8(rtwdev, 0x0027, 0x35);
+  rtw_write8(rtwdev, 0x0036, 0x0);
+  rtw_write8(rtwdev, 0x0037, 0x4);
+  rtw_write8(rtwdev, 0x0036, 0x0);
+  rtw_write8(rtwdev, 0x0037, 0x4);
+  rtw_write8(rtwdev, 0x0024, 0xff);
+  rtw_write8(rtwdev, 0x0025, 0x1f);
+  rtw_write8(rtwdev, 0x0026, 0x0);
+  rtw_write8(rtwdev, 0x0027, 0x35);
+  rtw_write8(rtwdev, 0x0002, 0x4);
+  rtw_write8(rtwdev, 0x0002, 0x4);
+  rtw_write8(rtwdev, 0x0003, 0xf8);
+  rtw_write8(rtwdev, 0x0080, 0x0);
+  rtw_write8(rtwdev, 0x001f, 0x0);
+  rtw_write8(rtwdev, 0x004e, 0x2);
+  rtw_write8(rtwdev, 0x0027, 0x34);
+  rtw_write8(rtwdev, 0x0005, 0x2);
+  rtw_write8(rtwdev, 0x0007, 0x0);
+  rtw_write8(rtwdev, 0x0005, 0x8);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0024, 0xef);
+  rtw_write8(rtwdev, 0x0025, 0x16);
+  rtw_write8(rtwdev, 0x0026, 0x0);
+  rtw_write8(rtwdev, 0x0027, 0x35);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x008f, 0x10);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0024, 0xfe);
+  rtw_write8(rtwdev, 0x0025, 0x1f);
+  rtw_write8(rtwdev, 0x0026, 0x0);
+  rtw_write8(rtwdev, 0x0027, 0x35);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x001c, 0x0);
+  rtw_write8(rtwdev, 0x103a, 0x3);
+  rtw_write8(rtwdev, 0x103a, 0x0);
+  rtw_write8(rtwdev, 0x0005, 0x0);
+  rtw_write8(rtwdev, 0x0005, 0x0);
+  rtw_write8(rtwdev, 0x0005, 0x0);
+  rtw_write8(rtwdev, 0x0005, 0x0);
+  rtw_write8(rtwdev, 0x0005, 0x1);
+  rtw_write8(rtwdev, 0x0027, 0x35);
+  rtw_write8(rtwdev, 0x008f, 0x10);
+  rtw_write8(rtwdev, 0x00a3, 0x2);
+  rtw_write8(rtwdev, 0x0003, 0xfc);
+  rtw_write8(rtwdev, 0x0080, 0x5);
+  rtw_write8(rtwdev, 0x0082, 0x4);
+  rtw_write8(rtwdev, 0x0080, 0x5);
+  rtw_write8(rtwdev, 0x0082, 0x0);
+  rtw_write8(rtwdev, 0x0082, 0x1);
+  rtw_write8(rtwdev, 0x0082, 0x2);
+  rtw_write8(rtwdev, 0x0082, 0x3);
+  rtw_write8(rtwdev, 0x0082, 0x4);
+  rtw_write8(rtwdev, 0x0080, 0x4);
+  rtw_write8(rtwdev, 0x0080, 0x6);
+  rtw_write8(rtwdev, 0x0081, 0x5);
+  rtw_write8(rtwdev, 0x0082, 0x4);
+  rtw_write8(rtwdev, 0x0083, 0x7);
+  rtw_write8(rtwdev, 0x001d, 0x8);
+  rtw_write8(rtwdev, 0x0003, 0xf8);
+  rtw_write8(rtwdev, 0x001d, 0x9);
+  rtw_write8(rtwdev, 0x0003, 0xfc);
+  rtw_write8(rtwdev, 0x002b, 0x1c);
+  rtw_write8(rtwdev, 0x0002, 0x7);
+  rtw_write8(rtwdev, 0x0003, 0xfc);
+  rtw_write8(rtwdev, 0x001f, 0x7);
+  rtw_write8(rtwdev, 0x0002, 0x7);
+  rtw_write8(rtwdev, 0x0024, 0xef);
+  rtw_write8(rtwdev, 0x0025, 0x16);
+  rtw_write8(rtwdev, 0x0026, 0x0);
+  rtw_write8(rtwdev, 0x0027, 0x35);
+  rtw_write8(rtwdev, 0x0024, 0x97);
+  rtw_write8(rtwdev, 0x0025, 0x1a);
+  rtw_write8(rtwdev, 0x0026, 0x0);
+  rtw_write8(rtwdev, 0x0027, 0x35);
+  rtw_write8(rtwdev, 0x0064, 0x0);
+  rtw_write8(rtwdev, 0x0065, 0x0);
+  rtw_write8(rtwdev, 0x0066, 0x80);
+  rtw_write8(rtwdev, 0x0067, 0x0);
+  rtw_write8(rtwdev, 0x0064, 0x0);
+  rtw_write8(rtwdev, 0x0065, 0x0);
+  rtw_write8(rtwdev, 0x0066, 0x80);
+  rtw_write8(rtwdev, 0x0067, 0x0);
+  rtw_write8(rtwdev, 0x0040, 0x8);
+  rtw_write8(rtwdev, 0x0041, 0x0);
+  rtw_write8(rtwdev, 0x0042, 0x0);
+  rtw_write8(rtwdev, 0x0043, 0x0);
+  rtw_write8(rtwdev, 0x0040, 0x8);
+  rtw_write8(rtwdev, 0x0041, 0x0);
+  rtw_write8(rtwdev, 0x0042, 0x0);
+  rtw_write8(rtwdev, 0x0043, 0x0);
+  rtw_write8(rtwdev, 0x004c, 0x82);
+  rtw_write8(rtwdev, 0x004d, 0x82);
+  rtw_write8(rtwdev, 0x004e, 0x2);
+  rtw_write8(rtwdev, 0x004f, 0x1);
+  rtw_write8(rtwdev, 0x004c, 0x82);
+  rtw_write8(rtwdev, 0x004d, 0x82);
+  rtw_write8(rtwdev, 0x004e, 0x2);
+  rtw_write8(rtwdev, 0x004f, 0x1);
+  rtw_write8(rtwdev, 0x0038, 0x43);
+  rtw_write8(rtwdev, 0x0039, 0x8);
+  rtw_write8(rtwdev, 0x003a, 0x0);
+  rtw_write8(rtwdev, 0x003b, 0x0);
+  rtw_write8(rtwdev, 0x0040, 0x8);
+  rtw_write8(rtwdev, 0x0040, 0x8);
+  rtw_write8(rtwdev, 0x0040, 0x8);
+  rtw_write8(rtwdev, 0x0041, 0x0);
+  rtw_write8(rtwdev, 0x0042, 0x0);
+  rtw_write8(rtwdev, 0x0043, 0x0);
+  rtw_write8(rtwdev, 0x0058, 0x0);
+  rtw_write8(rtwdev, 0x0059, 0x0);
+  rtw_write8(rtwdev, 0x005a, 0x0);
+  rtw_write8(rtwdev, 0x005b, 0x0);
+  rtw_write8(rtwdev, 0x0058, 0x0);
+  rtw_write8(rtwdev, 0x0059, 0x0);
+  rtw_write8(rtwdev, 0x005a, 0x0);
+  rtw_write8(rtwdev, 0x005b, 0x0);
 }

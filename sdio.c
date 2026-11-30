@@ -1,3 +1,4 @@
+/* _RTW9086_CLEAN */
 // SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
 /* Copyright (C) 2021 Martin Blumenstingl <martin.blumenstingl@googlemail.com>
  * Copyright (C) 2021 Jernej Skrabec <jernej.skrabec@gmail.com>
@@ -47,6 +48,16 @@ static u32 rtw_sdio_to_bus_offset(struct rtw_dev *rtwdev, u32 addr)
 				   REG_SDIO_CMD_ADDR_MAC_REG);
 		break;
 	case SDIO_LOCAL_OFFSET:
+		if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
+			if ((addr & 0xFFFF) == 0x0000) addr = (addr & 0xFFFF0000) | 0x9000;
+			else if ((addr & 0xFFFF) == 0x0002) addr = (addr & 0xFFFF0000) | 0x9002;
+			else if ((addr & 0xFFFF) == 0x0014) addr = (addr & 0xFFFF0000) | 0x9004;
+			else if ((addr & 0xFFFF) == 0x0018) addr = (addr & 0xFFFF0000) | 0x9008;
+			else if ((addr & 0xFFFF) == 0x001C) addr = (addr & 0xFFFF0000) | 0x9010;
+			else if ((addr & 0xFFFF) == 0x0020) addr = (addr & 0xFFFF0000) | 0x9020; /* sdiorem9086 */
+			addr = 0x10000 | (addr & 0xFFFF);
+			break;
+		}
 		addr &= SDIO_LOCAL_REG_MSK;
 		addr |= FIELD_PREP(REG_SDIO_CMD_ADDR_MSK,
 				   REG_SDIO_CMD_ADDR_SDIO_REG);
@@ -62,6 +73,12 @@ static u32 rtw_sdio_to_bus_offset(struct rtw_dev *rtwdev, u32 addr)
 static bool rtw_sdio_use_memcpy_io(struct rtw_dev *rtwdev, u32 addr,
 				   u8 alignment)
 {
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
+		/* FW FIFO (0xE8) wymaga CMD53 4B jak vendor sdio_writel */
+		if ((addr & 0xFFFF) == 0x00E8)
+			return true;
+		return false; /* vnd9086: byte CMD52 */
+	}
 	return IS_ALIGNED(addr, alignment) &&
 	       test_bit(RTW_FLAG_POWERON, rtwdev->flags);
 }
@@ -151,6 +168,8 @@ static u32 rtw_sdio_to_io_address(struct rtw_dev *rtwdev, u32 addr,
 static bool rtw_sdio_use_direct_io(struct rtw_dev *rtwdev, u32 addr)
 {
 	bool might_indirect_under_power_off = rtwdev->chip->id == RTW_CHIP_TYPE_8822C;
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) /* direct9086 */
+		return true;
 
 	if (!test_bit(RTW_FLAG_POWERON, rtwdev->flags) &&
 	    !rtw_sdio_is_bus_addr(addr) && might_indirect_under_power_off)
@@ -259,6 +278,36 @@ static u32 rtw_sdio_indirect_read32(struct rtw_dev *rtwdev, u32 addr,
 	return rtw_sdio_readl(rtwdev, reg_data, err_ret);
 }
 
+static void rtw_sdio_hct_resume(struct rtw_dev *rtwdev)
+{
+	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
+	u32 hct = rtw_sdio_to_bus_offset(rtwdev, SDIO_LOCAL_OFFSET | 0x903a);
+	u8 v; int err = 0; int t;
+	sdio_claim_host(rtwsdio->sdio_func);
+	v = sdio_readb(rtwsdio->sdio_func, hct, &err);
+	if (err || (v & BIT(1))) { sdio_release_host(rtwsdio->sdio_func); return; }
+	sdio_writeb(rtwsdio->sdio_func, v & ~BIT(0), hct, &err);
+	if (err) { sdio_release_host(rtwsdio->sdio_func); return; }
+	for (t = 0; t < 2000; t++) {
+		v = sdio_readb(rtwsdio->sdio_func, hct, &err);
+		if (!err && (v & BIT(1))) break;
+		udelay(100);
+	}
+	sdio_release_host(rtwsdio->sdio_func);
+}
+
+static void rtw_sdio_hct_suspend(struct rtw_dev *rtwdev)
+{
+	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
+	u32 hct = rtw_sdio_to_bus_offset(rtwdev, SDIO_LOCAL_OFFSET | 0x903a);
+	u8 v; int err = 0;
+	sdio_claim_host(rtwsdio->sdio_func);
+	v = sdio_readb(rtwsdio->sdio_func, hct, &err);
+	if (!err && (v & BIT(1)))
+		sdio_writeb(rtwsdio->sdio_func, v | BIT(0), hct, &err);
+	sdio_release_host(rtwsdio->sdio_func);
+}
+
 static u8 rtw_sdio_read8(struct rtw_dev *rtwdev, u32 addr)
 {
 	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
@@ -269,6 +318,8 @@ static u8 rtw_sdio_read8(struct rtw_dev *rtwdev, u32 addr)
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
+	u8 hct = 0;
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -280,6 +331,7 @@ static u8 rtw_sdio_read8(struct rtw_dev *rtwdev, u32 addr)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
+	if (hct) rtw_sdio_hct_suspend(rtwdev);
 
 	if (ret)
 		rtw_warn(rtwdev, "sdio read8 failed (0x%x): %d", addr, ret);
@@ -297,6 +349,8 @@ static u16 rtw_sdio_read16(struct rtw_dev *rtwdev, u32 addr)
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
+	u8 hct = 0;
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -308,6 +362,7 @@ static u16 rtw_sdio_read16(struct rtw_dev *rtwdev, u32 addr)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
+	if (hct) rtw_sdio_hct_suspend(rtwdev);
 
 	if (ret)
 		rtw_warn(rtwdev, "sdio read16 failed (0x%x): %d", addr, ret);
@@ -324,7 +379,10 @@ static u32 rtw_sdio_read32(struct rtw_dev *rtwdev, u32 addr)
 
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
+	if ((addr & 0xFFFF) == 0x07c0) { static int _o; if (!_o) { _o = 1; WARN(1, "dbg7c0 read32"); } }
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
+	u8 hct = 0;
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -336,9 +394,10 @@ static u32 rtw_sdio_read32(struct rtw_dev *rtwdev, u32 addr)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
+	if (hct) rtw_sdio_hct_suspend(rtwdev);
 
 	if (ret)
-		rtw_warn(rtwdev, "sdio read32 failed (0x%x): %d", addr, ret);
+		{ if ((addr & 0xFFFF) == 0x07c0) WARN(1, "dbg7c0b read32"); rtw_warn(rtwdev, "sdio read32 failed (0x%x): %d", addr, ret); }
 
 	return val;
 }
@@ -407,6 +466,8 @@ static void rtw_sdio_write8(struct rtw_dev *rtwdev, u32 addr, u8 val)
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
+	u8 hct = 0;
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -418,6 +479,7 @@ static void rtw_sdio_write8(struct rtw_dev *rtwdev, u32 addr, u8 val)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
+	if (hct) rtw_sdio_hct_suspend(rtwdev);
 
 	if (ret)
 		rtw_warn(rtwdev, "sdio write8 failed (0x%x): %d", addr, ret);
@@ -432,6 +494,8 @@ static void rtw_sdio_write16(struct rtw_dev *rtwdev, u32 addr, u16 val)
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
+	u8 hct = 0;
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -443,6 +507,7 @@ static void rtw_sdio_write16(struct rtw_dev *rtwdev, u32 addr, u16 val)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
+	if (hct) rtw_sdio_hct_suspend(rtwdev);
 
 	if (ret)
 		rtw_warn(rtwdev, "sdio write16 failed (0x%x): %d", addr, ret);
@@ -457,6 +522,8 @@ static void rtw_sdio_write32(struct rtw_dev *rtwdev, u32 addr, u32 val)
 	direct = rtw_sdio_use_direct_io(rtwdev, addr);
 	addr = rtw_sdio_to_io_address(rtwdev, addr, direct);
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
+	u8 hct = 0;
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && (addr & 0xFFFF) < 0x100 && !rtwdev->hct_bypass) { rtw_sdio_hct_resume(rtwdev); hct = 1; } /* hctres9086 */
 
 	if (bus_claim)
 		sdio_claim_host(rtwsdio->sdio_func);
@@ -468,6 +535,7 @@ static void rtw_sdio_write32(struct rtw_dev *rtwdev, u32 addr, u32 val)
 
 	if (bus_claim)
 		sdio_release_host(rtwsdio->sdio_func);
+	if (hct) rtw_sdio_hct_suspend(rtwdev);
 
 	if (ret)
 		rtw_warn(rtwdev, "sdio write32 failed (0x%x): %d", addr, ret);
@@ -477,6 +545,21 @@ static u32 rtw_sdio_get_tx_addr(struct rtw_dev *rtwdev, size_t size,
 				enum rtw_tx_queue_type queue)
 {
 	u32 txaddr;
+
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
+		u32 fid;
+
+		switch (queue) {
+		case RTW_TX_QUEUE_BE:
+		case RTW_TX_QUEUE_BK:
+			fid = 6; break;
+		case RTW_TX_QUEUE_VI:
+			fid = 5; break;
+		default:
+			fid = 1; break;
+		}
+		return (fid << 13) + DIV_ROUND_UP(size, 4);
+	}
 
 	switch (queue) {
 	case RTW_TX_QUEUE_BCN:
@@ -675,10 +758,56 @@ static atomic_t *rtw_sdio_8723bs_free_txpg(struct rtw_dev *rtwdev, u8 queue)
 	}
 }
 
+/*
+ * 9086C (RICHV100) reports free TX pages in four separate SDIO-local
+ * registers, one per hardware queue, instead of the packed bitfields of
+ * REG_SDIO_FREE_TXPG used by the older 8051 parts.  Reading the packed
+ * register here yields garbage (and a bogus 0 for the high queue), which
+ * makes every TX attempt fail with -EBUSY.  Map the rtw88 queue to the
+ * vendor fifo id (BE/BK->6 low, VI->5 mid, everything else->1 high) and
+ * read the matching register plus the public pool.
+ */
+static int rtw_sdio_9086c_check_free_txpg(struct rtw_dev *rtwdev, u8 queue,
+					  size_t count)
+{
+	unsigned int pages_free, pages_needed;
+	u32 pub, qpg;
+
+	pub = rtw_sdio_read32(rtwdev, SDIO_LOCAL_OFFSET + 0x901C);
+
+	switch (queue) {
+	case RTW_TX_QUEUE_BE:
+	case RTW_TX_QUEUE_BK:
+		qpg = rtw_sdio_read32(rtwdev, SDIO_LOCAL_OFFSET + 0x9028);
+		break;
+	case RTW_TX_QUEUE_VI:
+		qpg = rtw_sdio_read32(rtwdev, SDIO_LOCAL_OFFSET + 0x9024);
+		break;
+	default:
+		qpg = rtw_sdio_read32(rtwdev, SDIO_LOCAL_OFFSET + 0x9020);
+		break;
+	}
+
+	pages_free = qpg + pub;
+	pages_needed = DIV_ROUND_UP(count, rtwdev->chip->page_size);
+
+	if (pages_needed > pages_free) {
+		rtw_dbg(rtwdev, RTW_DBG_SDIO,
+			"9086 not enough free pages (%u needed, %u free) queue %u for %zu bytes\n",
+			pages_needed, pages_free, queue, count);
+		return -EBUSY;
+	}
+
+	return 0;
+}
+
 static int rtw_sdio_check_free_txpg(struct rtw_dev *rtwdev, u8 queue,
 				    size_t count)
 {
 	unsigned int pages_free, pages_needed;
+
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C)
+		return rtw_sdio_9086c_check_free_txpg(rtwdev, queue, count);
 
 	if (rtw_is_8723bs(rtwdev)) {
 		atomic_t *dedicated;
@@ -897,10 +1026,13 @@ static int rtw_sdio_write_port_generic(struct rtw_dev *rtwdev,
 	int ret;
 
 	ret = rtw_sdio_check_free_txpg(rtwdev, queue, write_size);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
-	return rtw_sdio_write_to_port(rtwdev, skb, queue, txaddr, write_size);
+	ret = rtw_sdio_write_to_port(rtwdev, skb, queue, txaddr, write_size);
+
+	return ret;
 }
 
 static int rtw_sdio_write_port(struct rtw_dev *rtwdev, struct sk_buff *skb,
@@ -1000,6 +1132,14 @@ static void rtw_sdio_disable_interrupt(struct rtw_dev *rtwdev)
 static u8 rtw_sdio_get_tx_qsel(struct rtw_dev *rtwdev, struct sk_buff *skb,
 			       u8 queue)
 {
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
+		switch (queue) {
+		case RTW_TX_QUEUE_BCN:  return 0x8;
+		case RTW_TX_QUEUE_HI0:  return 0x9;
+		case RTW_TX_QUEUE_MGMT: return 0xA;
+		default: break;
+		}
+	}
 	switch (queue) {
 	case RTW_TX_QUEUE_BCN:
 		return TX_DESC_QSEL_BEACON;
@@ -1052,8 +1192,12 @@ static int rtw_sdio_8723bs_check_rqpn(struct rtw_dev *rtwdev)
 	return 0;
 }
 
+static void rtw_sdio_rx_isr(struct rtw_dev *rtwdev);
+static void rtw_sdio_rx_poll_work(struct work_struct *work);
+
 static int rtw_sdio_start(struct rtw_dev *rtwdev)
 {
+	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
 	u32 clear;
 
 	if (rtw_is_8723bs(rtwdev)) {
@@ -1077,12 +1221,26 @@ static int rtw_sdio_start(struct rtw_dev *rtwdev)
 
 	rtw_sdio_enable_interrupt(rtwdev);
 
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
+		INIT_DELAYED_WORK(&rtwsdio->rx_poll_work, rtw_sdio_rx_poll_work);
+		rtwsdio->rx_poll_init = true;
+		rtwsdio->rx_poll_stop = false;
+		schedule_delayed_work(&rtwsdio->rx_poll_work, msecs_to_jiffies(2));
+	}
+
 	return 0;
 }
 
 static void rtw_sdio_stop(struct rtw_dev *rtwdev)
 {
+	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
 	rtw_sdio_disable_interrupt(rtwdev);
+	if (rtwsdio->rx_poll_init) {
+		rtwsdio->rx_poll_stop = true;
+		rtwsdio->rx_poll_init = false;
+		cancel_delayed_work_sync(&rtwsdio->rx_poll_work);
+	}
+
 }
 
 static void rtw_sdio_deep_ps_enter(struct rtw_dev *rtwdev)
@@ -1188,7 +1346,8 @@ static void rtw_sdio_tx_skb_prepare(struct rtw_dev *rtwdev,
 	data_addr = (unsigned long)pkt_desc;
 	aligned_addr = ALIGN(data_addr, RTW_SDIO_DATA_PTR_ALIGN);
 
-	if (data_addr != aligned_addr) {
+	/* 9086X desc has no offset field: do not insert alignment pad (would shift frame) */
+	if (rtwdev->chip->id != RTW_CHIP_TYPE_9086C && data_addr != aligned_addr) {
 		/* Ensure that the start of the pkt_desc is always aligned at
 		 * RTW_SDIO_DATA_PTR_ALIGN.
 		 */
@@ -1388,6 +1547,17 @@ static void rtw_sdio_rxfifo_recv(struct rtw_dev *rtwdev, u32 rx_len)
 		pkt_offset = pkt_desc_sz + pkt_stat.drv_info_sz +
 			     pkt_stat.shift;
 
+		/* 9086C: guard against a corrupt RX descriptor whose pkt_len
+		 * exceeds the data actually read into this skb (rx_len). Without
+		 * this, skb_put() overflows the buffer and triggers skb_panic()
+		 * (BUG at net/core/skbuff.c), which kills the RX poll workqueue
+		 * and leaves RX dead for the rest of the boot. */
+		if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C &&
+		    (pkt_offset + pkt_stat.pkt_len) > rx_len) {
+			dev_kfree_skb_any(skb);
+			return;
+		}
+
 		curr_pkt_len = ALIGN(pkt_offset + pkt_stat.pkt_len,
 				     RTW_SDIO_DATA_PTR_ALIGN);
 
@@ -1418,6 +1588,21 @@ static void rtw_sdio_rxfifo_recv(struct rtw_dev *rtwdev, u32 rx_len)
 		skb_reserve(skb, curr_pkt_len);
 		rx_len -= curr_pkt_len;
 	}
+}
+
+static void rtw_sdio_rx_poll_work(struct work_struct *work)
+{
+	struct rtw_sdio *rtwsdio = container_of(work, struct rtw_sdio, rx_poll_work.work);
+	struct ieee80211_hw *hw = sdio_get_drvdata(rtwsdio->sdio_func);
+	struct rtw_dev *rtwdev = hw ? hw->priv : NULL;
+
+	if (!rtwdev || rtwsdio->rx_poll_stop)
+		return;
+	if (test_bit(RTW_FLAG_POWERON, rtwdev->flags))
+		rtw_sdio_rx_isr(rtwdev);
+
+	if (!rtwsdio->rx_poll_stop)
+		schedule_delayed_work(&rtwsdio->rx_poll_work, msecs_to_jiffies(2));
 }
 
 static void rtw_sdio_rx_isr(struct rtw_dev *rtwdev)
@@ -1851,6 +2036,8 @@ int rtw_sdio_probe(struct sdio_func *sdio_func,
 	}
 
 	rtw_sdio_init(rtwdev);
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C)
+		rtw_warn(rtwdev, "M1a SYS_CFG1=%08x CR=%02x", rtw_read32(rtwdev, REG_SYS_CFG1), rtw_read8(rtwdev, REG_CR));
 
 	ret = rtw_sdio_init_tx(rtwdev);
 	if (ret) {
@@ -1906,6 +2093,7 @@ void rtw_sdio_remove(struct sdio_func *sdio_func)
 	rtw_sdio_free_irq(rtwdev, sdio_func);
 	rtw_sdio_declaim(rtwdev, sdio_func);
 	rtw_sdio_deinit_tx(rtwdev);
+	{ struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv; if (rtwsdio->rx_poll_init) { rtwsdio->rx_poll_init = false; cancel_delayed_work_sync(&rtwsdio->rx_poll_work); } }
 	rtw_core_deinit(rtwdev);
 	ieee80211_free_hw(hw);
 }

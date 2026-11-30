@@ -32,10 +32,33 @@ void rtw_tx_stats(struct rtw_dev *rtwdev, struct ieee80211_vif *vif,
 	}
 }
 
+static void rtw9086c_fill_tx_desc(struct rtw_tx_pkt_info *p, struct rtw_tx_desc *d)
+{
+	u32 w0, w1, w2, w3;
+	bool fixed = (p->qsel == 0x8 || p->qsel == 0x9 || p->qsel == 0xA);
+
+	w0 = (p->tx_pkt_size & 0xffff) | ((p->bmc && !fixed) ? BIT(16) : 0) | BIT(17) |
+	     (p->report ? BIT(18) : 0);
+	w1 = (p->ampdu_en ? BIT(0) : 0) | ((p->sec_type & 0x7) << 1) |
+	     ((p->qsel & 0x1f) << 8) | ((p->use_rate || fixed) ? BIT(15) : 0) |
+	     ((p->rate_id & 0xf) << 16) | ((p->mac_id & 0x7f) << 24);
+	w2 = (p->report ? (p->sn & 0xfff) : 0) | (p->en_hwseq ? BIT(12) : 0) |
+	     ((p->seq & 0xfff) << 13);
+	w3 = (((fixed ? 0 : p->rate)) & 0x7f) << 16;
+	if (p->bw) w3 |= BIT(24);
+	if (p->short_gi) w3 |= BIT(27);
+	d->w0 = cpu_to_le32(w0); d->w1 = cpu_to_le32(w1);
+	d->w2 = cpu_to_le32(w2); d->w3 = cpu_to_le32(w3);
+}
+
 void rtw_tx_fill_tx_desc(struct rtw_dev *rtwdev,
 			 struct rtw_tx_pkt_info *pkt_info,
 			 struct rtw_tx_desc *tx_desc)
 {
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
+		rtw9086c_fill_tx_desc(pkt_info, tx_desc);
+		return;
+	}
 	bool more_data = false;
 
 	if (pkt_info->qsel == TX_DESC_QSEL_HIGH)
@@ -46,6 +69,8 @@ void rtw_tx_fill_tx_desc(struct rtw_dev *rtwdev,
 		      le32_encode_bits(pkt_info->bmc, RTW_TX_DESC_W0_BMC) |
 		      le32_encode_bits(pkt_info->ls, RTW_TX_DESC_W0_LS) |
 		      le32_encode_bits(pkt_info->dis_qselseq, RTW_TX_DESC_W0_DISQSELSEQ);
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C)
+		tx_desc->w0 |= cpu_to_le32(RTW_TX_DESC_W0_FS); /* 9086 single-frame: set FS */
 
 	tx_desc->w1 = le32_encode_bits(pkt_info->mac_id, RTW_TX_DESC_W1_MACID) |
 		      le32_encode_bits(pkt_info->qsel, RTW_TX_DESC_W1_QSEL) |

@@ -930,6 +930,7 @@ static void rtw_coex_set_rf_para(struct rtw_dev *rtwdev,
 
 u32 rtw_coex_read_indirect_reg(struct rtw_dev *rtwdev, u16 addr)
 {
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) return 0; /* indirect9086 */
 	u32 val;
 
 	if (!ltecoex_read_reg(rtwdev, addr, &val)) {

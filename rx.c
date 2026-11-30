@@ -332,6 +332,11 @@ int rtw_rx_query_rx_desc(struct rtw_dev *rtwdev, void *rx_desc8,
 		     pkt_stat->drv_info_sz != PHY_STATUS_SIZE))
 		return -EINVAL;
 
+	/* 9086C fixed PHY status size: descriptor drv_info_sz reads 0 but
+	 * PHY status is always PHY_STATUS_SIZE units for this chip. */
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && pkt_stat->phy_status)
+		pkt_stat->drv_info_sz = PHY_STATUS_SIZE;
+
 	if (unlikely(pkt_stat->phy_status && !pkt_stat->drv_info_sz))
 		return -EINVAL;
 

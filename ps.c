@@ -26,6 +26,8 @@ static int rtw_ips_pwr_up(struct rtw_dev *rtwdev)
 
 int rtw_enter_ips(struct rtw_dev *rtwdev)
 {
+	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C)
+		return 0;
 	if (!test_bit(RTW_FLAG_POWERON, rtwdev->flags))
 		return 0;
 

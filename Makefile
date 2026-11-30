@@ -259,3 +259,11 @@ endif
 
 sign-install: all sign install
 
+
+# rtw88 9086 (Tanix) bootstrap
+obj-m += rtw_9086c.o
+rtw_9086c-objs := rtw9086c.o rtw9086c_table.o
+ifneq ($(CONFIG_MMC), )
+obj-m += rtw_9086cs.o
+rtw_9086cs-objs := rtw9086cs.o
+endif
