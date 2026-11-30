@@ -436,49 +436,81 @@ static void rtw9086c_phy_set_param(struct rtw_dev *rtwdev)
 	rtw9086c_send_fw_init(rtwdev);
 }
 
-static void query_phy_status_page0(struct rtw_dev *rtwdev, u8 *phy_status,
-				   struct rtw_rx_pkt_stat *pkt_stat)
+/* RTL9086C CCK RSSI: map (LNA index, VGA index) to dBm, per vendor
+ * cal_ant_cck_rssi_pwr().
+ */
+static s8 rtw9086c_cck_rssi(u8 lna_idx, u8 vga_idx)
 {
-	struct rtw_dm_info *dm_info = &rtwdev->dm_info;
-	s8 min_rx_power = -120;
-	u8 pwdb = GET_PHY_STAT_P0_PWDB(phy_status);
+	s8 rx_pwr_all = 0;
 
-	pkt_stat->rx_power[RF_PATH_A] = pwdb - 97;
-	pkt_stat->rssi = rtw_phy_rf_power_2_rssi(pkt_stat->rx_power, 1);
-	pkt_stat->bw = RTW_CHANNEL_WIDTH_20;
-	pkt_stat->signal_power = max(pkt_stat->rx_power[RF_PATH_A],
-				     min_rx_power);
-	dm_info->rssi[RF_PATH_A] = pkt_stat->rssi;
+	switch (lna_idx) {
+	case 7:
+		if (vga_idx <= 27)
+			rx_pwr_all = -100 + 2 * (27 - vga_idx);
+		else
+			rx_pwr_all = -100;
+		break;
+	case 5:
+		rx_pwr_all = -74 + 2 * (21 - vga_idx);
+		break;
+	case 3:
+		rx_pwr_all = -60 + 2 * (20 - vga_idx);
+		break;
+	case 1:
+		rx_pwr_all = -44 + 2 * (19 - vga_idx);
+		break;
+	default:
+		break;
+	}
+
+	return rx_pwr_all;
 }
 
-static void query_phy_status_page1(struct rtw_dev *rtwdev, u8 *phy_status,
-				   struct rtw_rx_pkt_stat *pkt_stat)
+/* RTL9086C phy_status parsing.
+ *
+ * The 9086C does not use the page0/page1 scheme of the PCIe/USB parts; the
+ * first phy_status byte is the path-A AGC word, not a page selector. The
+ * signal strength is derived the same way the vendor driver does it:
+ *   - CCK rates: LNA/VGA indices from cck_agc_rpt_ofdm_cfosho_a -> dBm table
+ *   - OFDM rates: cck_sig_qual_ofdm_pwdb_all -> ((val >> 1) & 0x7f) - 110 dBm
+ */
+static void query_phy_status(struct rtw_dev *rtwdev, u8 *phy_status,
+			     struct rtw_rx_pkt_stat *pkt_stat)
 {
 	struct rtw_dm_info *dm_info = &rtwdev->dm_info;
-	u8 rxsc, bw;
 	s8 min_rx_power = -120;
+	s8 rx_power;
+	u8 rxsc, bw;
 	s8 rx_evm;
 
-	if (pkt_stat->rate > DESC_RATE11M && pkt_stat->rate < DESC_RATEMCS0)
-		rxsc = GET_PHY_STAT_P1_L_RXSC(phy_status);
-	else
-		rxsc = GET_PHY_STAT_P1_HT_RXSC(phy_status);
+	if (pkt_stat->rate <= DESC_RATE11M) {
+		/* CCK */
+		u8 agc = GET_PHY_STAT_CCK_AGC_RPT(phy_status);
+		u8 lna_idx = (agc & 0xe0) >> 5;
+		u8 vga_idx = agc & 0x1f;
 
-	if (GET_PHY_STAT_P1_RF_MODE(phy_status) == 0)
-		bw = RTW_CHANNEL_WIDTH_20;
-	else if ((rxsc == 1) || (rxsc == 2))
-		bw = RTW_CHANNEL_WIDTH_20;
-	else
-		bw = RTW_CHANNEL_WIDTH_40;
+		rx_power = rtw9086c_cck_rssi(lna_idx, vga_idx);
+	} else {
+		/* OFDM / HT */
+		rx_power = ((GET_PHY_STAT_OFDM_PWDB(phy_status) >> 1) & 0x7f) - 110;
+	}
 
-	pkt_stat->rx_power[RF_PATH_A] = GET_PHY_STAT_P1_PWDB_A(phy_status) - 110;
+	pkt_stat->rx_power[RF_PATH_A] = rx_power;
 	pkt_stat->rssi = rtw_phy_rf_power_2_rssi(pkt_stat->rx_power, 1);
+	pkt_stat->signal_power = max(rx_power, min_rx_power);
+
+	rxsc = GET_PHY_STAT_RXSC(phy_status);
+	if (rxsc == 1 || rxsc == 2)
+		bw = RTW_CHANNEL_WIDTH_20;
+	else if (rxsc >= 3)
+		bw = RTW_CHANNEL_WIDTH_40;
+	else
+		bw = RTW_CHANNEL_WIDTH_20;
 	pkt_stat->bw = bw;
-	pkt_stat->signal_power = max(pkt_stat->rx_power[RF_PATH_A],
-				     min_rx_power);
-	pkt_stat->rx_evm[RF_PATH_A] = GET_PHY_STAT_P1_RXEVM_A(phy_status);
-	pkt_stat->rx_snr[RF_PATH_A] = GET_PHY_STAT_P1_RXSNR_A(phy_status);
-	pkt_stat->cfo_tail[RF_PATH_A] = GET_PHY_STAT_P1_CFO_TAIL_A(phy_status);
+
+	pkt_stat->rx_evm[RF_PATH_A] = GET_PHY_STAT_RXEVM_A(phy_status);
+	pkt_stat->rx_snr[RF_PATH_A] = GET_PHY_STAT_RXSNR_A(phy_status);
+	pkt_stat->cfo_tail[RF_PATH_A] = GET_PHY_STAT_CFO_TAIL_A(phy_status);
 
 	dm_info->curr_rx_rate = pkt_stat->rate;
 	dm_info->rssi[RF_PATH_A] = pkt_stat->rssi;
@@ -486,29 +518,8 @@ static void query_phy_status_page1(struct rtw_dev *rtwdev, u8 *phy_status,
 	dm_info->cfo_tail[RF_PATH_A] = (pkt_stat->cfo_tail[RF_PATH_A] * 5) >> 1;
 
 	rx_evm = clamp_t(s8, -pkt_stat->rx_evm[RF_PATH_A] >> 1, 0, 64);
-	rx_evm &= 0x3F;	/* 64->0: second path of 1SS rate is 64 */
+	rx_evm &= 0x3f;
 	dm_info->rx_evm_dbm[RF_PATH_A] = rx_evm;
-}
-
-static void query_phy_status(struct rtw_dev *rtwdev, u8 *phy_status,
-			     struct rtw_rx_pkt_stat *pkt_stat)
-{
-	u8 page;
-
-	page = *phy_status & 0xf;
-
-	switch (page) {
-	case 0:
-		query_phy_status_page0(rtwdev, phy_status, pkt_stat);
-		break;
-	case 1:
-		query_phy_status_page1(rtwdev, phy_status, pkt_stat);
-		break;
-	default:
-		/* 9086C: first phy_status byte does not reliably encode the
-		 * page; unknown pages are expected and must not flood dmesg. */
-		return;
-	}
 }
 
 static bool rtw9086c_check_spur_ov_thres(struct rtw_dev *rtwdev,
