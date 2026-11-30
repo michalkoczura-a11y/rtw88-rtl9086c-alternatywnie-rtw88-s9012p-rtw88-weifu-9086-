@@ -84,7 +84,8 @@ static void rtw9086c_pwrtrack_init(struct rtw_dev *rtwdev)
 	dm_info->txagc_remnant_ofdm[RF_PATH_A] = 0;
 }
 
-/* vnd9086-mbox: Weifu/SmartChip 9086 mailbox (UMSG) bridge - RE from vendor
+/* RTL9086C mailbox: Weifu/SmartChip 9086 mailbox (UMSG) bridge, reverse-
+ * engineered from the vendor driver
  * trunk_driver/nic/nic_io.c wf_io_write_cmd_by_mailbox().
  * Protocol:
  *   write32(0x300)=cmd, write32(0x304)=send_len, write32(0x308)=recv_len
@@ -164,7 +165,8 @@ static int rtw9086c_mcu_cmd(struct rtw_dev *rtwdev, u32 cmd,
 
 	return 0;
 }
-/* vnd9086-fwdl: vendor FW download (RICHV100) - RE from trunk_driver.
+/* RTL9086C FW download: vendor RICHV100 sequence, reverse-engineered from
+ * the vendor trunk_driver.
  * Sequence: hw_mcu_disable (0xe4=0, 0x94=0) -> hw_mcu_enable (0x94=0x6,
  * 0xe4=0x1) -> write fw0 4 bytes at a time to FIFO 0xE8 -> hw_mcu_startup
  * (0xe4=0x2, 0x94=0x7) -> poll mailbox 0x3e8 for 0xaa -> DW_FW.
@@ -175,7 +177,7 @@ int rtw9086c_fw_download(struct rtw_dev *rtwdev, const u8 *data, u32 size)
 	u32 i, val, fw_status = 0;
 	int ret;
 
-	/* vnd9086-pwron: vendor power_on RICHV100 SDIO (power_rich100.c) */
+	/* RTL9086C power-on: vendor RICHV100 SDIO sequence (power_rich100.c) */
 	rtw_write8(rtwdev, 0xac, 0x02);
 	rtw_write8(rtwdev, 0xf8, rtw_read8(rtwdev, 0xf8) & 0xfe);
 	rtw_write8(rtwdev, 0x98, 0xff);
@@ -270,7 +272,7 @@ int rtw9086c_fw_download(struct rtw_dev *rtwdev, const u8 *data, u32 size)
 	return 0;
 }
 
-/* vnd9086-fwinit: pelna sekwencja init vendor RICHV100 (SDIO) */
+/* RTL9086C FW init: full vendor RICHV100 init sequence (SDIO) */
 static void rtw9086c_send_fw_init(struct rtw_dev *rtwdev)
 {
 	u32 send[7], recv[9] = {0};
@@ -329,7 +331,7 @@ static void rtw9086c_send_fw_init(struct rtw_dev *rtwdev)
 	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_UPDATE_TX_FIFO, NULL, 0, NULL, 0);
 }
 
-/* vnd9086-scan: HW_SET_MLME_SITE (0x5b) zamiast H2C_SCAN */
+/* RTL9086C scan: use HW_SET_MLME_SITE (0x5b) instead of H2C_SCAN */
 static void rtw9086c_scan_notify(struct rtw_dev *rtwdev, bool start)
 {
 	u32 arg[7] = {0};
@@ -423,7 +425,7 @@ static void rtw9086c_phy_set_param(struct rtw_dev *rtwdev)
 	rtw_write32_mask(rtwdev, REG_OFDM0_XAAGC1, MASKBYTE0, 0x20);
 
 	rtw9086c_pwrtrack_init(rtwdev);
-	/* vnd9086-mbox: smoke test - MCU musi odpowiedziec na READ_VERSION */
+	/* RTL9086C mailbox: smoke test - the MCU must answer READ_VERSION */
 	{
 		u32 ver = 0;
 
@@ -664,7 +666,7 @@ static void rtw9086c_set_channel_bb(struct rtw_dev *rtwdev, u8 channel, u8 bw,
 static void rtw9086c_set_channel(struct rtw_dev *rtwdev, u8 channel, u8 bw,
 				 u8 primary_chan_idx)
 {
-	/* vnd9086-ch: MCU steruje radiem - CHNLBW_MODE (0x48) */
+	/* RTL9086C channel: the MCU controls the radio - CHNLBW_MODE (0x48) */
 	{
 		u32 arg[7];
 

@@ -74,10 +74,10 @@ static bool rtw_sdio_use_memcpy_io(struct rtw_dev *rtwdev, u32 addr,
 				   u8 alignment)
 {
 	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C) {
-		/* FW FIFO (0xE8) wymaga CMD53 4B jak vendor sdio_writel */
+		/* FW FIFO (0xE8) needs CMD53 4-byte writes, like vendor sdio_writel */
 		if ((addr & 0xFFFF) == 0x00E8)
 			return true;
-		return false; /* vnd9086: byte CMD52 */
+		return false; /* RTL9086C: byte CMD52 */
 	}
 	return IS_ALIGNED(addr, alignment) &&
 	       test_bit(RTW_FLAG_POWERON, rtwdev->flags);
