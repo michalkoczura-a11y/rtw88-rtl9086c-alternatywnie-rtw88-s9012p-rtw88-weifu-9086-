@@ -1012,6 +1012,7 @@ struct rtw_regd {
 
 struct rtw_chip_ops {
 	int (*power_on)(struct rtw_dev *rtwdev);
+	void (*poweron_seq)(struct rtw_dev *rtwdev);
 	int (*fw_download)(struct rtw_dev *rtwdev, const u8 *data, u32 size);
 	int (*send_cmd)(struct rtw_dev *rtwdev, u32 cmd,
 			const u32 *send, u32 send_len,
