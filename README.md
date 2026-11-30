@@ -116,6 +116,16 @@ If you have the **same board revision**, the **same kernel**, and you can
   untested and may require board-specific tuning.
 - The firmware is proprietary and must be supplied by the user.
 
+#### Upstream status
+
+This driver is **not** upstream. The RTL9086C is an SDIO+MCU design whose
+radio is driven by proprietary firmware over a vendor mailbox, so large parts
+of the support are reverse-engineered quirks rather than clean register
+programming. For a technical breakdown of what is vendor-derived, why, and
+what would need to change before this could be proposed for `wireless-next`,
+see [`MAINLINE_NOTES.md`](MAINLINE_NOTES.md). Until then, treat this as an
+out-of-tree / DKMS module.
+
 ---
 
 ## Compatibility
