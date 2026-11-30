@@ -7,13 +7,73 @@
 
 ---
 
+
+## ⭐ RTL9086C (Weifu / SmartChip S9012P) support — added in this fork
+
+This fork adds support for the **RTL9086C** SDIO WiFi chip (SDIO ID `02e7:9086`,
+11n 2.4 GHz 1T1R), found in devices such as the **Tanix W2** (Amlogic S905W2)
+TV box. This chip has **no official driver** in the mainline kernel or in
+upstream `lwfinger/rtw88`, so this port fills that gap.
+
+**Author of the RTL9086C support:** Michał Koczura, with AI assistance.
+
+### What was added
+- `rtw9086c.c`, `rtw9086c.h`, `rtw9086c_table.c`, `rtw9086c_table.h`,
+  `rtw9086cs.c` — chip driver, register tables, SDIO glue.
+- `rtw_9086_full.h` — register init table (derived from vendor MP dump).
+- Hooks in `mac.c`, `sdio.c`, `fw.c`, `main.c`, `tx.c`, `rx.c`, `mac80211.c`
+  for the vendor mailbox/UMSG command protocol and the custom firmware
+  download path.
+- DKMS entries for `rtw_9086c` / `rtw_9086cs`.
+
+### Requirements
+- Linux kernel **5.4+** with matching headers (same as upstream rtw88).
+- The **proprietary firmware** `rtw9086c_fw.bin` — **NOT included** in this
+  repo (vendor blob, not GPL). See [`firmware/README.md`](firmware/README.md)
+  for how to obtain and install it.
+- On the Tanix W2 specifically, the SDIO WiFi needs a 32 kHz PWM clock and a
+  GPIO reset line, which are handled by the device tree / board setup.
+
+### Quick install (DKMS, recommended)
+```bash
+# 1. get the firmware (see firmware/README.md), then:
+sudo mkdir -p /lib/firmware/rtw88
+sudo cp rtw9086c_fw.bin /lib/firmware/rtw88/
+
+# 2. build + install the driver via DKMS
+sudo dkms add .
+sudo dkms install rtw88/0.6
+
+# 3. load
+sudo modprobe rtw_core
+sudo modprobe rtw_8723x
+sudo modprobe rtw_sdio
+sudo modprobe rtw_9086c
+sudo modprobe rtw_9086cs
+```
+
+### Quick install (make)
+```bash
+make -j$(nproc)
+sudo make install
+sudo make install_fw   # only if rtw9086c_fw.bin is present in ./firmware/
+sudo depmod -a
+```
+
+### Known limitations
+- 2.4 GHz only, 1T1R (11n). No 5 GHz, no 11ac.
+- Tested on Tanix W2 (S905W2) with kernel 6.18.59-meson64 (aarch64).
+- The firmware is proprietary and must be supplied by the user.
+
+---
+
 ## Compatibility
 Compatible with **Linux kernel versions 5.4 and newer** as long as your distro hasn't modified any kernel APIs. RHEL and all distros based on RHEL will have modified kernel APIs and are unlikely to be compatible with this driver.
 
 
 #### Supported Chipsets
 - **PCIe**: RTL8723DE, RTL8812AE, RTL8814AE, RTL8821AE, RTL8821CE, RTL8822BE, RTL8822CE
-- **SDIO**: RTL8723BS, RTL8723CS, RTL8723DS, RTL8821CS, RTL8822BS, RTL8822CS
+- **SDIO**: RTL8723BS, RTL8723CS, RTL8723DS, RTL8821CS, RTL8822BS, RTL8822CS, **RTL9086C** (this fork)
 - **USB** : RTL8723DU, RTL8811AU, RTL8811CU, RTL8812AU, RTL8812BU, RTL8812CU
 - **USB** : RTL8814AU, RTL8821AU, RTL8821CU, RTL8822BU, RTL8822CU
 

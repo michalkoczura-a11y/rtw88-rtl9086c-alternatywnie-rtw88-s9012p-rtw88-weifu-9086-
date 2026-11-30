@@ -1,4 +1,14 @@
-typedef struct { unsigned short r; unsigned int v; } w32f_t;
+// SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
+/* Copyright(c) 2024-2026  Michał Koczura
+ * RTL9086C (Weifu/SmartChip S9012P) register init table
+ * Derived from vendor RTL9086X MP register dump.
+ *
+ * NOTE: This is a REFERENCE table kept for documentation / future use.
+ * It is NOT currently compiled into the driver (the replay function that
+ * consumed it is disabled). The register addresses are 32-bit; the struct
+ * uses unsigned int for both fields so no address is truncated.
+ */
+typedef struct { unsigned int r; unsigned int v; } w32f_t;
 static const w32f_t rtw_9086_full[] = {
  { 0x101b8, 0x12345678u },
  { 0x101b8, 0x12345678u },

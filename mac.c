@@ -60,14 +60,6 @@ void rtw_set_channel_mac(struct rtw_dev *rtwdev, u8 channel, u8 bw,
 }
 EXPORT_SYMBOL(rtw_set_channel_mac);
 
-#include "rtw_9086_full.h"
-static void rtw9086_replay_full(struct rtw_dev *rtwdev)
-{
-        unsigned int i;
-        for (i = 0; i < RTW_9086_FULL_LEN; i++)
-                rtw_write32(rtwdev, (u32)rtw_9086_full[i].r, rtw_9086_full[i].v);
-}
-
 void rtw9086_poweron_seq(struct rtw_dev *rtwdev);
 static int rtw_mac_pre_system_cfg(struct rtw_dev *rtwdev)
 {

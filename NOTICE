@@ -1,0 +1,47 @@
+NOTICE
+======
+
+This repository is a downstream fork of the rtw88 driver
+(https://github.com/lwfinger/rtw88) with added support for the
+RTL9086C (Weifu / SmartChip S9012P) SDIO WiFi chip.
+
+Author of the RTL9086C support: Michał Koczura, with AI assistance.
+
+--------------------------------------------------------------------------------
+1. Source code licensing
+--------------------------------------------------------------------------------
+All source code in this repository is dual-licensed under
+GPL-2.0 OR BSD-3-Clause, matching upstream rtw88. See the LICENSE file and the
+SPDX-License-Identifier tag in each source file.
+
+--------------------------------------------------------------------------------
+2. Firmware (NOT included in this repository)
+--------------------------------------------------------------------------------
+The RTL9086C requires a proprietary firmware image (rtw9086c_fw.bin) that is
+NOT part of this repository and is NOT covered by the GPL/BSD license above.
+It is proprietary vendor firmware owned by Realtek / Weifu / SmartChip.
+
+Because it is a proprietary binary blob, it is intentionally NOT redistributed
+here. You must obtain it from your device or from the vendor's official
+driver package. See firmware/README.md for instructions on how to extract it
+from a device that already has it, or where to obtain it.
+
+The driver will not function without this firmware file installed at:
+    /lib/firmware/rtw88/rtw9086c_fw.bin
+
+--------------------------------------------------------------------------------
+3. Third-party components (inherited from upstream rtw88)
+--------------------------------------------------------------------------------
+- bitfield.h: Copyright (C) 2014 Felix Fietkau, (C) 2004-2009 Ivo van Doorn,
+  GPL-2.0.
+- compiler.h, sdio_ids.h, convert_firmware.*: part of upstream rtw88.
+- certificate.p12, certificate.pem, kernel_key.pem, key.pem, openssl.conf:
+  test module-signing keys inherited from upstream rtw88 (public test keys,
+  not secrets). They are used only for the optional Secure Boot signing flow.
+
+--------------------------------------------------------------------------------
+4. Register init table
+--------------------------------------------------------------------------------
+rtw_9086_full.h contains a register initialization table derived from the
+vendor RTL9086X MP (manufacturing) register dump. It is provided as source
+code under the same GPL-2.0 OR BSD-3-Clause terms.
