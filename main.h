@@ -2351,6 +2351,21 @@ static inline int rtw_chip_send_cmd(struct rtw_dev *rtwdev, u32 cmd,
 					   recv, recv_len);
 }
 
+/* Notify the chip that a station has joined, so it can push the STA info,
+ * MAC-ID and MLME-join parameters down to its firmware. Each op is optional;
+ * chips that do not implement them (the common case) are unaffected.
+ */
+static inline void rtw_chip_sta_join_notify(struct rtw_dev *rtwdev,
+					    struct rtw_sta_info *si)
+{
+	if (rtwdev->chip->ops->sta_info)
+		rtwdev->chip->ops->sta_info(rtwdev, si);
+	if (rtwdev->chip->ops->macid_cfg)
+		rtwdev->chip->ops->macid_cfg(rtwdev, si);
+	if (rtwdev->chip->ops->mlme_join)
+		rtwdev->chip->ops->mlme_join(rtwdev, si);
+}
+
 static inline bool rtw_chip_wcpu_8051(struct rtw_dev *rtwdev)
 {
 	return rtwdev->chip->wlan_cpu == RTW_WCPU_8051;

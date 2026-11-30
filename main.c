@@ -374,12 +374,7 @@ int rtw_sta_add(struct rtw_dev *rtwdev, struct ieee80211_sta *sta,
 
 	rtw_update_sta_info(rtwdev, si, true);
 	rtw_fw_media_status_report(rtwdev, si->mac_id, true);
-	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && rtwdev->chip->ops->sta_info)
-		rtwdev->chip->ops->sta_info(rtwdev, si);
-	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && rtwdev->chip->ops->macid_cfg)
-		rtwdev->chip->ops->macid_cfg(rtwdev, si);
-	if (rtwdev->chip->id == RTW_CHIP_TYPE_9086C && rtwdev->chip->ops->mlme_join)
-		rtwdev->chip->ops->mlme_join(rtwdev, si);
+	rtw_chip_sta_join_notify(rtwdev, si);
 
 	rtwdev->sta_cnt++;
 	rtwdev->beacon_loss = false;
