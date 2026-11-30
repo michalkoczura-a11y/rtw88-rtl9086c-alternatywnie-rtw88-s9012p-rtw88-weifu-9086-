@@ -120,11 +120,22 @@ reports a stable value (e.g. -46 dBm) instead of 0 dBm.
 
 ## 5. Suggested path to upstream (if pursued)
 
-1. Abstract the mailbox transport (2.1) into a small core helper.
-2. Move power-on + FW download (2.2) into `fw.c` as chip ops.
+The chip already plugs into the standard `rtw_chip_ops` framework: power_on,
+fw_download, scan_notify, set_channel, query_phy_status, mlme_join and
+macid_cfg are all wired as chip ops, and the driver reuses the shared
+rtw8723x 11n base. The remaining work is about the *content* of those ops,
+not the structure:
+
+1. Abstract the mailbox transport (2.1) into a small core helper. The whole
+   UMSG bridge is already funnelled through a single `rtw9086c_mcu_cmd()`
+   (19 call sites), so this is a localized change: add a generic
+   `send_cmd`-style chip op and route the mailbox through it.
+2. Move power-on + FW download (2.2) into `fw.c` as chip ops. The RICHV100
+   sequence is already a `fw_download` op; the work is to express it through
+   the generic firmware-download helpers rather than raw register writes.
 3. Scope the HCT bypass (2.3) to the SDIO layer.
 4. Map scan/channel/join (2.4) onto existing cfg80211 hooks as chip ops.
-5. Fix `query_phy_status` (3) once the phy_status layout is understood.
+5. `query_phy_status` (3) is done.
 6. Split into a reviewable patch series with `Signed-off-by`, and post to
    `linux-wireless` for early feedback.
 
