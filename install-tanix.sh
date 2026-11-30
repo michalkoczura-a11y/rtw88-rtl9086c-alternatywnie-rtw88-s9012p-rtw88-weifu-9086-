@@ -47,6 +47,29 @@ echo "    period=$PWMPERIOD duty=$PWMDUTY enable=1"
 # NOTE: GPIO54 is the chip RESET line (active-low) and is driven by the
 # driver/SDIO stack automatically. Do not toggle it manually.
 
+# --- firmware (extract from vendor image if missing) ----------------------
+# The RTL9086C firmware is a proprietary vendor blob and is not shipped with
+# this driver. If it is not already installed, try to build it from a vendor
+# firmware image (ram-fw-908x*.bin) using firmware/extract_fw.sh.
+FW=/lib/firmware/rtw88/rtw9086c_fw.bin
+if [ ! -f "$FW" ]; then
+    echo "==> Firmware $FW not found, attempting extraction"
+    EXTRACT="$(cd "$(dirname "$0")" && pwd)/firmware/extract_fw.sh"
+    if [ -x "$EXTRACT" ]; then
+        if "$EXTRACT"; then
+            echo "    firmware installed via extract_fw.sh"
+        else
+            echo "WARNING: firmware extraction failed." >&2
+            echo "         Provide $FW manually (see firmware/README.md)." >&2
+        fi
+    else
+        echo "WARNING: $EXTRACT not found; cannot auto-extract firmware." >&2
+        echo "         Provide $FW manually (see firmware/README.md)." >&2
+    fi
+else
+    echo "==> Firmware present: $FW"
+fi
+
 # --- load mac80211 (not autoloaded on a fresh system) ---------------------
 echo "==> Loading mac80211"
 modprobe mac80211 2>/dev/null || true

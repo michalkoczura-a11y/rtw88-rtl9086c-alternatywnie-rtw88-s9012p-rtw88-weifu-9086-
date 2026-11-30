@@ -33,19 +33,24 @@ package first.
 
 ## 2. Get the firmware
 
-The firmware is **not** distributed here (proprietary vendor blob). Obtain it
-from a device that already has working WiFi, or from the vendor driver package:
+The firmware is **not** distributed here (proprietary vendor blob). It can be
+**built automatically** from a vendor firmware image with `extract_fw.sh`,
+which reads the length/offset from the image header, extracts the firmware,
+verifies the md5, and installs it:
 
-    # from a device that already has it:
-    sudo ./firmware/extract_fw.sh ./rtw9086c_fw.bin
+    # 1. get the vendor image (public driver package), e.g.:
+    #    https://github.com/ChalesYu/rtl8822bs-aml
+    #    -> trunk_driver/fw/ram-fw-908x-old-r1549.bin
 
-    # install it:
-    sudo mkdir -p /lib/firmware/rtw88
-    sudo cp rtw9086c_fw.bin /lib/firmware/rtw88/
+    # 2. build + install the firmware (reads header, verifies md5):
+    sudo ./firmware/extract_fw.sh /path/to/ram-fw-908x-old-r1549.bin
 
     # verify (must match):
     md5sum /lib/firmware/rtw88/rtw9086c_fw.bin
     # 19d7d98566fd1bf928d0a68c82e4a031
+
+If you already have `rtw9086c_fw.bin` (e.g. copied from a working device),
+just place it at `/lib/firmware/rtw88/rtw9086c_fw.bin`.
 
 See `firmware/README.md` for details.
 

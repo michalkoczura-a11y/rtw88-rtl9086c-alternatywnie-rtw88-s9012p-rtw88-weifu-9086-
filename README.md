@@ -29,8 +29,9 @@ upstream `lwfinger/rtw88`, so this port fills that gap.
 ### Requirements
 - Linux kernel **5.4+** with matching headers (same as upstream rtw88).
 - The **proprietary firmware** `rtw9086c_fw.bin` — **NOT included** in this
-  repo (vendor blob, not GPL). See [`firmware/README.md`](firmware/README.md)
-  for how to obtain and install it.
+  repo (vendor blob, not GPL). It can be **built automatically** from a vendor
+  firmware image with [`firmware/extract_fw.sh`](firmware/extract_fw.sh); see
+  [`firmware/README.md`](firmware/README.md) for details.
 - On the Tanix W2 specifically, the SDIO WiFi needs a 32 kHz PWM clock and a
   GPIO reset line, which are handled by the device tree / board setup.
 
@@ -40,9 +41,9 @@ upstream `lwfinger/rtw88`, so this port fills that gap.
 
 ### Quick install (DKMS, recommended)
 ```bash
-# 1. get the firmware (see firmware/README.md), then:
-sudo mkdir -p /lib/firmware/rtw88
-sudo cp rtw9086c_fw.bin /lib/firmware/rtw88/
+# 1. build the firmware from a vendor image (see firmware/README.md):
+sudo ./firmware/extract_fw.sh /path/to/ram-fw-908x-old-r1549.bin
+#    (or copy an existing rtw9086c_fw.bin to /lib/firmware/rtw88/)
 
 # 2. build + install the driver via DKMS
 sudo dkms add .
@@ -86,8 +87,9 @@ expecting it to "just work".
 #### What is required (and not in this repo)
 
 - **Firmware** `rtw9086c_fw.bin` — proprietary, **not** distributed here.
-  You must obtain it yourself (see [`firmware/README.md`](firmware/README.md)).
-  Without it the chip will not boot and WiFi will not work.
+  Build it from a vendor image with [`firmware/extract_fw.sh`](firmware/extract_fw.sh)
+  (see [`firmware/README.md`](firmware/README.md)). Without it the chip will
+  not boot and WiFi will not work.
 - **Board power (PWM)** — must be enabled before the driver loads. On the
   Tanix W2 this is automated by [`install-tanix.sh`](install-tanix.sh).
 
