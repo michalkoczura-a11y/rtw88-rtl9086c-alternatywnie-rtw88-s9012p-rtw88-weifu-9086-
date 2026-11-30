@@ -281,30 +281,38 @@ static u32 rtw_sdio_indirect_read32(struct rtw_dev *rtwdev, u32 addr,
 static void rtw_sdio_hct_resume(struct rtw_dev *rtwdev)
 {
 	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
-	u32 hct = rtw_sdio_to_bus_offset(rtwdev, SDIO_LOCAL_OFFSET | 0x903a);
-	u8 v; int err = 0; int t;
+	u32 hct = rtw_sdio_to_bus_offset(rtwdev, REG_SDIO_HCTL);
+	int t, err = 0;
+	u8 v;
+
 	sdio_claim_host(rtwsdio->sdio_func);
 	v = sdio_readb(rtwsdio->sdio_func, hct, &err);
-	if (err || (v & BIT(1))) { sdio_release_host(rtwsdio->sdio_func); return; }
-	sdio_writeb(rtwsdio->sdio_func, v & ~BIT(0), hct, &err);
-	if (err) { sdio_release_host(rtwsdio->sdio_func); return; }
-	for (t = 0; t < 2000; t++) {
+	if (err || (v & BIT_HCI_RESUME_RDY))
+		goto out;
+	sdio_writeb(rtwsdio->sdio_func, v & ~BIT_HCI_SUS_REQ, hct, &err);
+	if (err)
+		goto out;
+	for (t = 0; t < HCT_RESUME_TIMEOUT_US / HCT_RESUME_POLL_US; t++) {
 		v = sdio_readb(rtwsdio->sdio_func, hct, &err);
-		if (!err && (v & BIT(1))) break;
-		udelay(100);
+		if (!err && (v & BIT_HCI_RESUME_RDY))
+			break;
+		udelay(HCT_RESUME_POLL_US);
 	}
+out:
 	sdio_release_host(rtwsdio->sdio_func);
 }
 
 static void rtw_sdio_hct_suspend(struct rtw_dev *rtwdev)
 {
 	struct rtw_sdio *rtwsdio = (struct rtw_sdio *)rtwdev->priv;
-	u32 hct = rtw_sdio_to_bus_offset(rtwdev, SDIO_LOCAL_OFFSET | 0x903a);
-	u8 v; int err = 0;
+	u32 hct = rtw_sdio_to_bus_offset(rtwdev, REG_SDIO_HCTL);
+	int err = 0;
+	u8 v;
+
 	sdio_claim_host(rtwsdio->sdio_func);
 	v = sdio_readb(rtwsdio->sdio_func, hct, &err);
-	if (!err && (v & BIT(1)))
-		sdio_writeb(rtwsdio->sdio_func, v | BIT(0), hct, &err);
+	if (!err && (v & BIT_HCI_RESUME_RDY))
+		sdio_writeb(rtwsdio->sdio_func, v | BIT_HCI_SUS_REQ, hct, &err);
 	sdio_release_host(rtwsdio->sdio_func);
 }
 
@@ -318,6 +326,7 @@ static bool rtw_sdio_hct_enter(struct rtw_dev *rtwdev, u32 addr)
 {
 	if (rtwdev->chip->id != RTW_CHIP_TYPE_9086C)
 		return false;
+	/* Only MAC-space accesses below 0x100 need the HCT dance. */
 	if ((addr & 0xFFFF) >= 0x100)
 		return false;
 	if (rtwdev->hct_bypass)

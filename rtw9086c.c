@@ -143,6 +143,7 @@ static void rtw9086c_pwrtrack_init(struct rtw_dev *rtwdev)
 #define REG_9086_MCU_CTRL_E4		0x00e4
 #define REG_9086_FW_FIFO		0x00e8
 #define REG_9086_HCTL			0x903a
+#define BIT_9086_HCT_SUSPEND		BIT(0)
 
 #define MBOX_PWRON_MAGIC	0x12345678
 #define MBOX_FW_ACK		0x000000aa
@@ -255,9 +256,10 @@ int rtw9086c_fw_download(struct rtw_dev *rtwdev, const u8 *data, u32 size)
 	rtw_write32(rtwdev, REG_9086_MCU_CTRL_E4, 0x1);
 
 	{
+		/* Clear HCT suspend so the FIFO write path stays enabled. */
 		u8 h = rtw_read8(rtwdev, REG_9086_HCTL);
 
-		rtw_write8(rtwdev, REG_9086_HCTL, h & ~BIT(0));
+		rtw_write8(rtwdev, REG_9086_HCTL, h & ~BIT_9086_HCT_SUSPEND);
 	}
 	rtwdev->hct_bypass = true;
 	for (i = 0; i + 4 <= size; i += 4) {

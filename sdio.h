@@ -124,6 +124,13 @@
 #define REG_SDIO_HIMR_ON			(SDIO_LOCAL_OFFSET + 0x0090)
 /* SDIO Host Extension Interrupt Status Always */
 #define REG_SDIO_HISR_ON			(SDIO_LOCAL_OFFSET + 0x0091)
+/* RTL9086C HCT (hardware control) block: must be resumed around MAC-space
+ * register accesses below 0x100. Uses the same suspend/resume bits as the
+ * HCI suspend control register.
+ */
+#define REG_SDIO_HCTL				(SDIO_LOCAL_OFFSET + 0x903a)
+#define HCT_RESUME_TIMEOUT_US			200000
+#define HCT_RESUME_POLL_US			100
 
 #define REG_SDIO_INDIRECT_REG_CFG		(SDIO_LOCAL_OFFSET + 0x0040)
 #define BIT_SDIO_INDIRECT_REG_CFG_WORD		BIT(16)
