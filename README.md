@@ -34,6 +34,10 @@ upstream `lwfinger/rtw88`, so this port fills that gap.
 - On the Tanix W2 specifically, the SDIO WiFi needs a 32 kHz PWM clock and a
   GPIO reset line, which are handled by the device tree / board setup.
 
+> **Full step-by-step guide:** see [`INSTALL.md`](INSTALL.md). On the Tanix W2,
+> run `sudo ./install-tanix.sh` after building to power the chip (PWM) and load
+> the modules in the correct order.
+
 ### Quick install (DKMS, recommended)
 ```bash
 # 1. get the firmware (see firmware/README.md), then:
