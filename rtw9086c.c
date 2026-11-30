@@ -123,6 +123,30 @@ static void rtw9086c_pwrtrack_init(struct rtw_dev *rtwdev)
 #define UMSG_OPS_HAL_CHNLBW_MODE		0x48
 #define UMSG_OPS_HAL_H2C_CMD		0x69
 
+/* RTL9086C power-on + FW download registers (vendor RICHV100 SDIO sequence,
+ * reverse-engineered from trunk_driver power_rich100.c / fw_download.c).
+ * These are chip-specific MAC-space registers with no generic rtw88 name.
+ */
+#define REG_9086_PWRON_AC		0x00ac
+#define REG_9086_PWRON_F8		0x00f8
+#define REG_9086_PWRON_98		0x0098
+#define REG_9086_PWRON_99		0x0099
+#define REG_9086_PWRON_9A		0x009a
+#define REG_9086_PWRON_1C		0x001c
+#define REG_9086_PWRON_05		0x0005
+#define REG_9086_PWRON_06		0x0006
+#define REG_9086_PWRON_27		0x0027
+#define REG_9086_PWRON_100		0x0100
+#define REG_9086_PWRON_1B8		0x01b8
+#define REG_9086_PWRON_24		0x0024
+#define REG_9086_MCU_CTRL_94		0x0094
+#define REG_9086_MCU_CTRL_E4		0x00e4
+#define REG_9086_FW_FIFO		0x00e8
+#define REG_9086_HCTL			0x903a
+
+#define MBOX_PWRON_MAGIC	0x12345678
+#define MBOX_FW_ACK		0x000000aa
+
 static int rtw9086c_mcu_cmd(struct rtw_dev *rtwdev, u32 cmd,
 			    const u32 *send, u32 send_len,
 			    u32 *recv, u32 recv_len)
@@ -178,87 +202,88 @@ int rtw9086c_fw_download(struct rtw_dev *rtwdev, const u8 *data, u32 size)
 	int ret;
 
 	/* RTL9086C power-on: vendor RICHV100 SDIO sequence (power_rich100.c) */
-	rtw_write8(rtwdev, 0xac, 0x02);
-	rtw_write8(rtwdev, 0xf8, rtw_read8(rtwdev, 0xf8) & 0xfe);
-	rtw_write8(rtwdev, 0x98, 0xff);
-	rtw_write8(rtwdev, 0x99, 0xff);
-	rtw_write8(rtwdev, 0x9a, 0x00);
-	if (rtw_read8(rtwdev, 0xac) != 0x02) {
+	rtw_write8(rtwdev, REG_9086_PWRON_AC, 0x02);
+	rtw_write8(rtwdev, REG_9086_PWRON_F8, rtw_read8(rtwdev, REG_9086_PWRON_F8) & 0xfe);
+	rtw_write8(rtwdev, REG_9086_PWRON_98, 0xff);
+	rtw_write8(rtwdev, REG_9086_PWRON_99, 0xff);
+	rtw_write8(rtwdev, REG_9086_PWRON_9A, 0x00);
+	if (rtw_read8(rtwdev, REG_9086_PWRON_AC) != 0x02) {
 		rtw_warn(rtwdev, "9086 pwron 0xac check failed\n");
 		return -EIO;
 	}
-	rtw_write8(rtwdev, 0x1c, 0x00);
+	rtw_write8(rtwdev, REG_9086_PWRON_1C, 0x00);
 
-	rtw_write8_mask(rtwdev, 0x05, BIT(3) | BIT(4), 0);
-	rtw_write8_mask(rtwdev, 0x05, BIT(2), 0);
+	rtw_write8_mask(rtwdev, REG_9086_PWRON_05, BIT(3) | BIT(4), 0);
+	rtw_write8_mask(rtwdev, REG_9086_PWRON_05, BIT(2), 0);
 	timeout = jiffies + msecs_to_jiffies(500);
 	do {
 		usleep_range(100, 200);
-		if (rtw_read8(rtwdev, 0x06) & BIT(1))
+		if (rtw_read8(rtwdev, REG_9086_PWRON_06) & BIT(1))
 			break;
 	} while (!time_after(jiffies, timeout));
-	rtw_write8_mask(rtwdev, 0x05, BIT(7), 0);
-	rtw_write8_mask(rtwdev, 0x05, BIT(3), 0);
-	rtw_write8_mask(rtwdev, 0x05, BIT(0), 0);
+	rtw_write8_mask(rtwdev, REG_9086_PWRON_05, BIT(7), 0);
+	rtw_write8_mask(rtwdev, REG_9086_PWRON_05, BIT(3), 0);
+	rtw_write8_mask(rtwdev, REG_9086_PWRON_05, BIT(0), 0);
 	timeout = jiffies + msecs_to_jiffies(500);
 	do {
 		usleep_range(100, 200);
-		if (!(rtw_read8(rtwdev, 0x05) & BIT(0)))
+		if (!(rtw_read8(rtwdev, REG_9086_PWRON_05) & BIT(0)))
 			break;
 	} while (!time_after(jiffies, timeout));
-	rtw_write8(rtwdev, 0x27, 0x35);
+	rtw_write8(rtwdev, REG_9086_PWRON_27, 0x35);
 
-	rtw_write16(rtwdev, 0x100, 0x0000);
-	rtw_write16(rtwdev, 0x100, rtw_read16(rtwdev, 0x100) | 0x063f);
+	rtw_write16(rtwdev, REG_9086_PWRON_100, 0x0000);
+	rtw_write16(rtwdev, REG_9086_PWRON_100, rtw_read16(rtwdev, REG_9086_PWRON_100) | 0x063f);
 
-	rtw_write32(rtwdev, 0x1b8, 0x12345678);
+	rtw_write32(rtwdev, REG_9086_PWRON_1B8, MBOX_PWRON_MAGIC);
 	timeout = jiffies + msecs_to_jiffies(1000);
 	do {
 		usleep_range(100, 200);
-		val = rtw_read32(rtwdev, 0x1b8);
-		if (val == 0x12345678)
+		val = rtw_read32(rtwdev, REG_9086_PWRON_1B8);
+		if (val == MBOX_PWRON_MAGIC)
 			break;
 	} while (!time_after(jiffies, timeout));
-	if (val != 0x12345678)
+	if (val != MBOX_PWRON_MAGIC)
 		return -EIO;
 
-	rtw_write32(rtwdev, 0x24, 0x350016ef);
-	rtw_write32(rtwdev, 0x94, 0x6);
-	rtw_write32(rtwdev, 0xe4, 0);
-	rtw_write32(rtwdev, 0x94, 0);
+	rtw_write32(rtwdev, REG_9086_PWRON_24, 0x350016ef);
+	rtw_write32(rtwdev, REG_9086_MCU_CTRL_94, 0x6);
+	rtw_write32(rtwdev, REG_9086_MCU_CTRL_E4, 0);
+	rtw_write32(rtwdev, REG_9086_MCU_CTRL_94, 0);
 
-	rtw_write32(rtwdev, 0x94, 0x6);
-	rtw_write32(rtwdev, 0xe4, 0x1);
+	rtw_write32(rtwdev, REG_9086_MCU_CTRL_94, 0x6);
+	rtw_write32(rtwdev, REG_9086_MCU_CTRL_E4, 0x1);
 
 	{
-		u8 h = rtw_read8(rtwdev, 0x903a);
-		rtw_write8(rtwdev, 0x903a, h & ~BIT(0));
+		u8 h = rtw_read8(rtwdev, REG_9086_HCTL);
+
+		rtw_write8(rtwdev, REG_9086_HCTL, h & ~BIT(0));
 	}
 	rtwdev->hct_bypass = true;
 	for (i = 0; i + 4 <= size; i += 4) {
 		val = data[i] | (data[i + 1] << 8) |
 		      (data[i + 2] << 16) | ((u32)data[i + 3] << 24);
-		rtw_write32(rtwdev, 0xe8, val);
+		rtw_write32(rtwdev, REG_9086_FW_FIFO, val);
 	}
 	if (i < size) {
 		val = 0;
 		memcpy(&val, data + i, size - i);
-		rtw_write32(rtwdev, 0xe8, val);
+		rtw_write32(rtwdev, REG_9086_FW_FIFO, val);
 	}
 	rtwdev->hct_bypass = false;
 
-	rtw_write32(rtwdev, 0xe4, 0x2);
-	rtw_write32(rtwdev, 0x94, 0x7);
+	rtw_write32(rtwdev, REG_9086_MCU_CTRL_E4, 0x2);
+	rtw_write32(rtwdev, REG_9086_MCU_CTRL_94, 0x7);
 
 	timeout = jiffies + msecs_to_jiffies(20000);
 	do {
 		usleep_range(100, 200);
-		val = rtw_read32(rtwdev, 0x3e8);
-		if (val == 0x000000aa)
+		val = rtw_read32(rtwdev, REG_MBOX_FINISH);
+		if (val == MBOX_FW_ACK)
 			break;
 	} while (!time_after(jiffies, timeout));
 
-	if (val != 0x000000aa)
+	if (val != MBOX_FW_ACK)
 		return -ETIMEDOUT;
 
 	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_DW_FW, NULL, 0,

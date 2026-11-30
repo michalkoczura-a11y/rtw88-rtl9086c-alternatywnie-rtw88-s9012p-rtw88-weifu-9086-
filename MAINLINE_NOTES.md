@@ -96,15 +96,15 @@ mailbox transport abstracted (see 2.1).
 
 ## 3. Known functional gaps
 
-- **`query_phy_status()` signal reporting**: the first `phy_status` byte does
-  not reliably encode the page on this chip, so many frames fall into the
-  `default` case. Currently `default` returns without setting `signal_power`,
-  so `iw link` reports `signal: 0 dBm`. A page1 fallback was tried but produced
-  a constant `-110 dBm` (the PWDB field is zero for those frames), so it was
-  reverted. Proper fix requires understanding the 9086C `phy_status` layout.
-  This is cosmetic and does not affect data path.
 - **One load per cold boot**: repeated `rmmod`/`insmod` in the same session can
   hang the SDIO path. Not investigated to root cause yet.
+
+The `query_phy_status()` signal reporting gap is now fixed: the 9086C does not
+use the page0/page1 scheme, and the first `phy_status` byte is the path-A AGC
+word, not a page selector. The accessors now follow the vendor
+`recv_phy_status_st` byte layout and derive the signal the same way the vendor
+driver does (CCK LNA/VGA table, OFDM `((pwdb >> 1) & 0x7f) - 110`). `iw link`
+reports a stable value (e.g. -46 dBm) instead of 0 dBm.
 
 ## 4. What is already clean
 
@@ -115,6 +115,8 @@ mailbox transport abstracted (see 2.1).
 - Vendor-RE provenance is documented in comments with a consistent
   `RTL9086C <area>:` tag.
 - Builds with 0 errors / 0 warnings; `checkpatch` clean on the recent diffs.
+- Power-on / FW-download register accesses use named `REG_9086_*` macros
+  instead of inline magic numbers.
 
 ## 5. Suggested path to upstream (if pursued)
 
