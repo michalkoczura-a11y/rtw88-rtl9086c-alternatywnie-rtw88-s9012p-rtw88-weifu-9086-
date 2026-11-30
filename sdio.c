@@ -960,8 +960,9 @@ static int rtw_sdio_write_to_port(struct rtw_dev *rtwdev, struct sk_buff *skb,
 	int ret;
 
 	if (!IS_ALIGNED((unsigned long)skb->data, RTW_SDIO_DATA_PTR_ALIGN))
-		rtw_warn(rtwdev, "Got unaligned SKB in %s() for queue %u\n",
-			 __func__, queue);
+		rtw_dbg(rtwdev, RTW_DBG_SDIO,
+			"Got unaligned SKB in %s() for queue %u\n",
+			__func__, queue);
 
 	bus_claim = rtw_sdio_bus_claim_needed(rtwsdio);
 
