@@ -286,7 +286,7 @@ int rtw9086c_fw_download(struct rtw_dev *rtwdev, const u8 *data, u32 size)
 	if (val != MBOX_FW_ACK)
 		return -ETIMEDOUT;
 
-	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_DW_FW, NULL, 0,
+	ret = rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_DW_FW, NULL, 0,
 			       &fw_status, 1);
 	if (ret)
 		return ret;
@@ -306,26 +306,26 @@ static void rtw9086c_send_fw_init(struct rtw_dev *rtwdev)
 
 	/* init_hardware1: GET_BCN_PAR */
 	send[0] = 1;
-	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_GET_BCN_PAR, send, 1, recv, 5);
+	ret = rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_GET_BCN_PAR, send, 1, recv, 5);
 
 	/* CCA_CONFIG */
-	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_CCA_CONFIG, NULL, 0, NULL, 0);
+	ret = rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_CCA_CONFIG, NULL, 0, NULL, 0);
 
 	/* INIT_PKT_LEN */
 	send[0] = 0;
 	send[1] = 1;
-	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_INIT_PKT_LEN, send, 2, NULL, 0);
+	ret = rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_INIT_PKT_LEN, send, 2, NULL, 0);
 
 	/* SET_HWREG CAM_INVALID_ALL */
 	send[0] = 25; /* HW_VAR_CAM_INVALID_ALL */
 	send[1] = 0;
-	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_SET_HWREG, send, 2, NULL, 0);
+	ret = rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_SET_HWREG, send, 2, NULL, 0);
 
 	/* ANT_SEL */
-	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_INIT_ANT_SEL, NULL, 0, NULL, 0);
+	ret = rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_INIT_ANT_SEL, NULL, 0, NULL, 0);
 
 	/* MSG_INIT_DEFAULT */
-	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_MSG_INIT_DEFAULT_VALUE, NULL, 0, NULL, 0);
+	ret = rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_MSG_INIT_DEFAULT_VALUE, NULL, 0, NULL, 0);
 
 	/* CONFIG_MSG phy_config_t (12x u32) */
 	phy_cfg[0] = 1;   /* is_normal_chip */
@@ -340,20 +340,20 @@ static void rtw9086c_send_fw_init(struct rtw_dev *rtwdev)
 	phy_cfg[9] = 0;   /* RFEType */
 	phy_cfg[10] = 15; /* PackageType */
 	phy_cfg[11] = 0;  /* boardConfig */
-	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_CONFIG_MSG, phy_cfg, 12, NULL, 0);
+	ret = rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_CONFIG_MSG, phy_cfg, 12, NULL, 0);
 
 	/* MSG_INIT */
-	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_INIT_MSG, NULL, 0, NULL, 0);
+	ret = rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_INIT_MSG, NULL, 0, NULL, 0);
 
 	/* FW_INIT */
 	send[0] = 0x00000008; /* WIFI_STATION_STATE */
 	for (i = 0; i < ETH_ALEN; i++)
 		send[i + 1] = rtwdev->efuse.addr[i];
 
-	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_FW_INIT, send, 7, recv, 9);
+	ret = rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_FW_INIT, send, 7, recv, 9);
 
 	/* UPDATE_TX_FIFO */
-	ret = rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_UPDATE_TX_FIFO, NULL, 0, NULL, 0);
+	ret = rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_UPDATE_TX_FIFO, NULL, 0, NULL, 0);
 }
 
 /* RTL9086C scan: use HW_SET_MLME_SITE (0x5b) instead of H2C_SCAN */
@@ -369,7 +369,7 @@ static void rtw9086c_scan_notify(struct rtw_dev *rtwdev, bool start)
 	arg[5] = 0x01000000;
 	arg[6] = 0;
 
-	rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HW_SET_MLME_SITE, arg, 7, NULL, 0);
+	rtw_chip_send_cmd(rtwdev, UMSG_OPS_HW_SET_MLME_SITE, arg, 7, NULL, 0);
 }
 static void rtw9086c_phy_set_param(struct rtw_dev *rtwdev)
 {
@@ -454,7 +454,7 @@ static void rtw9086c_phy_set_param(struct rtw_dev *rtwdev)
 	{
 		u32 ver = 0;
 
-		if (rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_READ_VERSION,
+		if (rtw_chip_send_cmd(rtwdev, UMSG_OPS_READ_VERSION,
 				     NULL, 0, &ver, 1))
 			rtw_warn(rtwdev, "9086 mcu READ_VERSION FAILED\n");
 	}
@@ -714,7 +714,7 @@ static void rtw9086c_set_channel(struct rtw_dev *rtwdev, u8 channel, u8 bw,
 		arg[5] = 1;
 		arg[6] = 1;
 
-		rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_CHNLBW_MODE, arg, 7, NULL, 0);
+		rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_CHNLBW_MODE, arg, 7, NULL, 0);
 	}
 
 	rtw9086c_set_channel_rf(rtwdev, channel, bw);
@@ -1736,7 +1736,7 @@ static void rtw9086c_media_status(struct rtw_dev *rtwdev, u8 mac_id, bool connec
 	send[2] = p0;
 	send[3] = mac_id;
 	send[4] = 0;		/* macid_end */
-	rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_H2C_CMD, send, 5, NULL, 0);
+	rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_H2C_CMD, send, 5, NULL, 0);
 }
 
 /* wMBOX1_9086X_MACID_CFG (0x40): register peer MACID + rate/bw/sgi + rate mask
@@ -1799,7 +1799,7 @@ static void rtw9086c_sta_info(struct rtw_dev *rtwdev, struct rtw_sta_info *si)
 	}
 
 	memcpy(send, buf, sizeof(buf));
-	rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_SYNC_MSG_STA_INFO, send, 17, NULL, 0);
+	rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_SYNC_MSG_STA_INFO, send, 17, NULL, 0);
 }
 
 /*
@@ -1821,7 +1821,7 @@ static void rtw9086c_mlme_join(struct rtw_dev *rtwdev, struct rtw_sta_info *si)
 	param[3] = 0;			/* buddy mlmestate */
 	param[4] = 0;			/* buddy fwstate */
 
-	rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HW_SET_MLME_JOIN, param, 5, NULL, 0);
+	rtw_chip_send_cmd(rtwdev, UMSG_OPS_HW_SET_MLME_JOIN, param, 5, NULL, 0);
 }
 
 static void rtw9086c_macid_cfg(struct rtw_dev *rtwdev, struct rtw_sta_info *si)
@@ -1841,13 +1841,14 @@ static void rtw9086c_macid_cfg(struct rtw_dev *rtwdev, struct rtw_sta_info *si)
 	send[6] = (mask >> 8) & 0xff;				/* byte4: RATE_MASK1 */
 	send[7] = (mask >> 16) & 0xff;				/* byte5: RATE_MASK2 */
 	send[8] = (mask >> 24) & 0xff;				/* byte6: RATE_MASK3 */
-	rtw9086c_mcu_cmd(rtwdev, UMSG_OPS_HAL_H2C_CMD, send, 9, NULL, 0);
+	rtw_chip_send_cmd(rtwdev, UMSG_OPS_HAL_H2C_CMD, send, 9, NULL, 0);
 }
 
 static const struct rtw_chip_ops rtw9086c_ops = {
 	.power_on		= rtw_power_on,
-	.fw_download = rtw9086c_fw_download,
-	.scan_notify = rtw9086c_scan_notify,
+	.fw_download		= rtw9086c_fw_download,
+	.send_cmd		= rtw9086c_mcu_cmd,
+	.scan_notify		= rtw9086c_scan_notify,
 	.media_status = rtw9086c_media_status,
 	.macid_cfg = rtw9086c_macid_cfg,
 	.sta_info = rtw9086c_sta_info,

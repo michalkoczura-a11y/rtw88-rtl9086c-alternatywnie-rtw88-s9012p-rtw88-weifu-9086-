@@ -1013,6 +1013,9 @@ struct rtw_regd {
 struct rtw_chip_ops {
 	int (*power_on)(struct rtw_dev *rtwdev);
 	int (*fw_download)(struct rtw_dev *rtwdev, const u8 *data, u32 size);
+	int (*send_cmd)(struct rtw_dev *rtwdev, u32 cmd,
+			const u32 *send, u32 send_len,
+			u32 *recv, u32 recv_len);
 	void (*scan_notify)(struct rtw_dev *rtwdev, bool start);
 	void (*media_status)(struct rtw_dev *rtwdev, u8 mac_id, bool connect);
 	void (*macid_cfg)(struct rtw_dev *rtwdev, struct rtw_sta_info *si);
@@ -2335,6 +2338,17 @@ static inline void rtw_chip_efuse_grant_off(struct rtw_dev *rtwdev)
 {
 	if (rtwdev->chip->ops->efuse_grant)
 		rtwdev->chip->ops->efuse_grant(rtwdev, false);
+}
+
+static inline int rtw_chip_send_cmd(struct rtw_dev *rtwdev, u32 cmd,
+				    const u32 *send, u32 send_len,
+				    u32 *recv, u32 recv_len)
+{
+	if (!rtwdev->chip->ops->send_cmd)
+		return -EOPNOTSUPP;
+
+	return rtwdev->chip->ops->send_cmd(rtwdev, cmd, send, send_len,
+					   recv, recv_len);
 }
 
 static inline bool rtw_chip_wcpu_8051(struct rtw_dev *rtwdev)
